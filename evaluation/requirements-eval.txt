@@ -1,0 +1,8 @@
+datasets>=2.19
+faiss-cpu>=1.8
+numpy>=1.26
+safetensors>=0.4
+torch>=2.2
+tqdm>=4.66
+transformers>=4.51
+

@@ -1,0 +1,12 @@
+# benchmark data and everything derived from it (contains benchmark text): keep local
+data/
+runs/
+usage/
+bcp_runs/
+evals/
+my_results/
+# pi's packages (agent/run.py resolves them next to pi_agent.mjs)
+agent/node_modules/
+agent/package.json
+agent/package-lock.json
+__pycache__/

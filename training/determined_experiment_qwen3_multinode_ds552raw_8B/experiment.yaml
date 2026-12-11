@@ -1,0 +1,56 @@
+# Determined AI experiment config — RDR-8B: Qwen3-Embedding-8B on RRW, FSDP.
+# Multi-node: 4 nodes x 8 GPUs = 32 GPUs. LR 1e-5, preemption-safe resume.
+# Replace the <...> placeholders with your cluster's values. The RDR_* variables below are read by
+# run_multinode.sh, train_wrapper.sh, write_bashrc.py and startup-hook.sh.
+name: rdr-8b-qwen3-embedding-8b-rrw-32gpu
+workspace: <your-workspace>
+project: <your-project>
+debug: false
+
+environment:
+  image:
+    cpu: determinedai/environments:py-3.10-base-cpu-mpi-0.31.1
+    cuda: determinedai/environments:cuda-11.8-base-gpu-mpi-0.31.1
+  environment_variables:
+    - NCCL_DEBUG=INFO
+    - "RDR_WORKSPACE=<shared workspace (this repository, caches and outputs)>"
+    - "RDR_PYTHON_ENV=<prefix of the Python environment, contains bin/python>"
+    - "RDR_TRAIN_DATA=<the RRW training set, saved with datasets.save_to_disk>"
+
+resources:
+  slots_per_trial: 32          # 4 nodes x 8 GPUs (2026-07-19: user requested 32)
+  resource_pool: <your-resource-pool>
+  shm_size: 34359738368
+
+searcher:
+  name: single
+  metric: train_loss
+  max_length:
+    batches: 50000
+  smaller_is_better: true
+
+bind_mounts:
+  - container_path: /etc/hosts
+    host_path: /etc/hosts
+    propagation: rprivate
+    read_only: true
+  # the shared workspace (RDR_WORKSPACE), mounted at the same path on every node
+  - container_path: <shared workspace>
+    host_path: <shared workspace>
+
+
+# Entrypoint: Using bash -lc (login shell)
+# This auto-sources .bashrc which activates conda and sets up environment
+# IMPORTANT: Using full Python paths to ensure conda env is used on all nodes
+entrypoint: >-
+  bash -lc '
+    source /run/determined/workdir/run_multinode.sh multinode;
+    eval "$RUN_ARGS_DUMP";
+    "$RDR_PYTHON_ENV/bin/python" -m determined.launch.torch_distributed \
+      "$RDR_PYTHON_ENV/bin/python" \
+      "$RDR_WORKSPACE/training/trainer/train_qwen3_gritlm_style_Clean_ds55lazy.py" \
+      "${RUN_ARGS[@]}"
+  '
+
+# Allow restarts on preemption (script now handles checkpoint resume)
+max_restarts: 10
