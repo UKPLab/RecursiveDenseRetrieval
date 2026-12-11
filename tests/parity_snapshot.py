@@ -3,7 +3,8 @@
 Each configuration's searches and readouts run end to end on a small fixed corpus with the deterministic
 hashing encoder of ``conftest.py``: prompt rendering, the search engine, every selection rule, views and
 readouts. The top-20 ids and scores of every (config, run, readout) are frozen in
-``tests/data/parity_snapshot.json``. A refactoring must reproduce them exactly (ids) and to 1e-12 (scores).
+``tests/data/parity_snapshot.json`` on macOS arm64. On that platform a refactoring must reproduce them
+exactly (ids) and to 1e-6 (scores); see tests/test_parity_snapshot.py for why other platforms skip the check.
 
     python tests/parity_snapshot.py            # regenerate the snapshot (only for intended changes)
 """
