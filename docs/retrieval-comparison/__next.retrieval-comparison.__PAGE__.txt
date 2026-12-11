@@ -3,5 +3,5 @@
 3:I[8126,["7072","static/chunks/7072-e7e446cc8dbb8f91.js","6869","static/chunks/6869-f166c199a86c6212.js","9641","static/chunks/app/retrieval-comparison/page-d458af6008716718.js"],"default"]
 4:I[3504,[],"OutletBoundary"]
 5:"$Sreact.suspense"
-0:{"buildId":"AeCprRdcMGU9WtUF0sFrj","rsc":["$","$1","c",{"children":[["$","main",null,{"className":"min-h-screen bg-white","children":[["$","$L2",null,{}],["$","$L3",null,{}]]}],null,["$","$L4",null,{"children":["$","$5",null,{"name":"Next.MetadataOutlet","children":"$@6"}]}]]}],"loading":null,"isPartial":false}
+0:{"buildId":"8NwSiE7jk8bbm7ei-dKeN","rsc":["$","$1","c",{"children":[["$","main",null,{"className":"min-h-screen bg-white","children":[["$","$L2",null,{}],["$","$L3",null,{}]]}],null,["$","$L4",null,{"children":["$","$5",null,{"name":"Next.MetadataOutlet","children":"$@6"}]}]]}],"loading":null,"isPartial":false}
 6:null
