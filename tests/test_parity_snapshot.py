@@ -19,4 +19,5 @@ def test_configs_match_frozen_snapshot():
             continue
         for q, (a, b) in enumerate(zip(got, ref)):
             assert a["ids"] == b["ids"], f"{key} query {q}: ranking changed"
-            assert a["scores"] == pytest.approx(b["scores"], rel=0, abs=1e-12), f"{key} query {q}: scores changed"
+            # float32 scores differ in the last bits across torch/BLAS builds (about 1e-8); rankings must match exactly
+            assert a["scores"] == pytest.approx(b["scores"], rel=0, abs=1e-6), f"{key} query {q}: scores changed"
