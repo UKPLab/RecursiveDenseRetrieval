@@ -41,7 +41,7 @@ except ImportError:  # pragma: no cover - checked on the compute host
     faiss = None
 
 
-LOG = logging.getLogger("ds55-standard-eval")
+LOG = logging.getLogger("rdr-standard-eval")
 
 QWEN_BASE = "Qwen/Qwen3-Embedding-8B"
 RECOVERY_INSTRUCTION = (

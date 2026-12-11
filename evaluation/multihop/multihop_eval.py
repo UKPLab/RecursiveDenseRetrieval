@@ -424,12 +424,10 @@ def truncate_for_prompt_budget(text: str, current_prompt: str, encoder: Encoder)
 
 def prompt(question: str, path: tuple[int, ...], texts: list[str], encoder: Encoder,
            prompt_mode: str, context_header: str = "", item_label: str = "Document") -> str:
-    # Training-faithful injection (verified against Dataset5-A 2026-06-22), replacing the
-    # old ReAct "Question:/Action:/Document:" shape that matched NO training source.
-    #   multihop_qa : header=""                  -> "{q}\nDocument N: {t}"
-    #   deep_research: header="Retrieved context:"   -> "{q}\n\nRetrieved context:\nDocument N: {t}"
-    #   seeded/company: header="Retrieved documents:"-> "{q}\n\nRetrieved documents:\nDocument N: {t}"
-    #   kg_*        : header="Retrieved facts:", item_label="Fact"
+    # Later-hop query text: the question, then the documents on the path.
+    #   header="" (default)                     -> "{q}\nDocument N: {t}"
+    #   header="Retrieved documents:"           -> "{q}\n\nRetrieved documents:\nDocument N: {t}"
+    #   header="Retrieved facts:", item_label="Fact" -> "{q}\n\nRetrieved facts:\nFact N: {t}"
     if not path:
         return question
     lines = []
@@ -634,11 +632,7 @@ def main() -> None:
     parser.add_argument("--sort-frontier", action="store_true")
     parser.add_argument("--phase", choices=("encode", "retrieve", "all"), default="all")
     parser.add_argument("--search-mode", choices=("standard", "recovery_ablation"), default="standard")
-    # Injected-context header prefixed before the retrieved documents in later-hop
-    # query prompts. Empty ("") reproduces the bare "{q}\nDocument N: ..." format
-    # of earlier internal checkpoints. Later training data unified the format to
-    # "{q}\n\nRetrieved context:\nDocument N: ..." across ALL sources; for checkpoints trained
-    # that way, pass --context-header "Retrieved context:" to match the training contract.
+    # Optional header line before the documents in later-hop query prompts (see prompt()).
     parser.add_argument("--context-header", default="")
     parser.add_argument("--limit", type=int)
     args = parser.parse_args()

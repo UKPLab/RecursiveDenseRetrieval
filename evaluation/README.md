@@ -35,9 +35,6 @@ Retrieved Context:
 Document 1: {provisional top-1 document}
 ```
 
-The historical `Query:{query}` (no space) format remains available only as an
-explicit compatibility ablation. It is not the 5.5.2 default.
-
 ## Layout
 
 - `standard/`: one evaluator for BRIGHT, CoIR, NanoBEIR and ToolRet, plus
@@ -63,7 +60,7 @@ base model.
 ## Quick start: standard suites
 
 ```bash
-export MODEL_PATH=/path/to/checkpoint-1450
+export MODEL_PATH=/path/to/RDR-8B
 export BASE_MODEL=/path/to/Qwen3-Embedding-8B
 export OUTPUT_ROOT=/path/to/results
 export CACHE_ROOT=/path/to/cache

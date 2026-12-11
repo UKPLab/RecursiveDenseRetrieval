@@ -3,7 +3,8 @@
 This folder holds everything behind our BrowseComp-Plus agent numbers: the agent harnesses (OpenCode and pi), the
 tools and their exact wording, the retrieval services (RDR-8B, the Qwen3-Embedding-8B control, BM25), the conversion
 to the benchmark's run format, the call of the official evaluator, and the results with paired tests. You can rerun
-every setup with it.
+every setup with it. To run the same agent setup on your own document collection, see
+[`own_collection/`](own_collection/).
 
 BrowseComp-Plus ([paper](https://arxiv.org/abs/2508.06600), [code](https://github.com/texttron/BrowseComp-Plus))
 has 830 questions over a fixed corpus of 100,195 web pages. An agent searches the corpus with tools and must end with

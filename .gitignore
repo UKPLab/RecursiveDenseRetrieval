@@ -14,12 +14,3 @@ __pycache__/
 /results/
 /index_cache/
 hf_cache/
-
-# internal review notes (keep out of the public repo)
-CONFIGURATION_REVIEW*.md
-QC_*.md
-# parity harness against the internal evaluation code (not public)
-reproduce/parity/
-
-# local backup of the previous README (not part of the release)
-legacy/

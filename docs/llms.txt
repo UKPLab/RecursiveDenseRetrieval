@@ -1,0 +1,78 @@
+# Recursive Dense Retrieval (RDR)
+
+> RDR is a dense retriever that searches recursively. An instruction, the query and the documents observed so far form a state. One encoder, RDR-8B (fine-tuned from Qwen3-Embedding-8B), maps each state to a query vector that searches a fixed document index. Repeating this builds a retrieval tree, and the global readout ranks every retained document with all states of the tree. The Python package `rdr` implements this for single-hop and multi-hop retrieval. It needs no LLM, reader or reranker.
+
+This file indexes the documentation of the `rdr` package as Markdown. Every page below is generated from the project website (https://ukplab.github.io/RecursiveDenseRetrieval/) and links its interactive version.
+
+Notes for agents:
+
+- Install: `pip install git+https://github.com/UKPLab/RecursiveDenseRetrieval`. The model is https://huggingface.co/UKPLab/RDR-8B (sentence-transformers; about 16 GB of GPU memory in bf16, slow on CPU).
+- To give an assistant RDR as its search tool (an MCP server or Python functions), install the skill: `npx skills add UKPLab/RecursiveDenseRetrieval`.
+- The website shows every search strategy and every readout as an interactive animation on a toy search tree. When a user wants to understand how RDR searches or ranks, answer from these files and offer them the matching page, so they can watch it step by step. Each page below links its animations. Good starting points: the tree search (https://ukplab.github.io/RecursiveDenseRetrieval/docs/search/tree/), the global readout (https://ukplab.github.io/RecursiveDenseRetrieval/docs/readout/global/), and all search and readout combinations side by side (https://ukplab.github.io/RecursiveDenseRetrieval/combinations/).
+
+## Documentation files
+
+- [Full documentation](https://ukplab.github.io/RecursiveDenseRetrieval/llms-full.txt): every page below in one file
+- Every docs page also exists as Markdown: append `.md` to its URL without the trailing slash (e.g. https://ukplab.github.io/RecursiveDenseRetrieval/docs/quickstart.md)
+
+## Get Started
+
+- [Overview of the rdr package](https://ukplab.github.io/RecursiveDenseRetrieval/docs.md): rdr: one instruction-conditioned encoder, recursive search (tree, chain, beam, breadth, …) and a global readout over all search states.
+- [Installation](https://ukplab.github.io/RecursiveDenseRetrieval/docs/installation.md): Install the recursive-dense-retrieval package (import rdr) and the RDR-8B model.
+- [Quickstart](https://ukplab.github.io/RecursiveDenseRetrieval/docs/quickstart.md): Load RDR-8B, build an index, search with the tree RDR(4, 3) and the global readout, then switch search and readout.
+
+## Concepts
+
+- [States & Prompts](https://ukplab.github.io/RecursiveDenseRetrieval/docs/concepts/states.md): A state is [instruction; query; observed documents], encoded once. How rdr renders states under each prompt preset, exactly.
+- [Search × Readout](https://ukplab.github.io/RecursiveDenseRetrieval/docs/concepts/search-and-readout.md): Two choices define a recursive retriever: which states form (search) and how their scores become a ranking (readout). Prior families are combinations of the two.
+- [Instructions](https://ukplab.github.io/RecursiveDenseRetrieval/docs/concepts/instructions.md): The update instructions (continuation, recovery) and the root instructions of every benchmark, as used by the rdr presets.
+
+## Search Strategies
+
+- [Search Strategies: overview](https://ukplab.github.io/RecursiveDenseRetrieval/docs/search.md): Dense, tree, chain, breadth, beam, document-as-query and joint-feedback search in rdr: which states form, at what cost.
+- [Tree](https://ukplab.github.io/RecursiveDenseRetrieval/docs/search/tree.md): TreeSearch, RDR(H, b): every state selects b documents and each child appends one of them. RDR(4, 3) is the paper's operating point.
+- [Chain](https://ukplab.github.io/RecursiveDenseRetrieval/docs/search/chain.md): ChainSearch: one state per level, TreeSearch(H, b=1). The most efficient instantiation; with the global readout it comes within 1.2 Recall@5 of the tree.
+- [Breadth](https://ukplab.github.io/RecursiveDenseRetrieval/docs/search/breadth.md): BreadthSearch, the shallow RDR(2, m): the root and m independently observed candidates, 1 + m encodings in two rounds.
+- [Beam](https://ukplab.github.io/RecursiveDenseRetrieval/docs/search/beam.md): BeamSearch: the W best paths by path product survive each level, as in MDR and BeamDR. Read out globally by default; the realized chain outputs are explicit readouts.
+- [Document-as-Query](https://ukplab.github.io/RecursiveDenseRetrieval/docs/search/doc-as-query.md): DocAsQuerySearch: the tree's children search with the selected document's own index vector instead of a learned state (COR-style expansion).
+- [Joint Feedback](https://ukplab.github.io/RecursiveDenseRetrieval/docs/search/joint-feedback.md): JointFeedback: the query and the root's top-m documents encoded jointly into one second query vector (pseudo-relevance feedback as in ANCE-PRF).
+
+## Readouts
+
+- [Readouts: overview](https://ukplab.github.io/RecursiveDenseRetrieval/docs/readout.md): How rdr turns the states of a search into one ranking: the global readout (default), realized paths, fusion rules, model-based readouts and views.
+- [Global Readout](https://ukplab.github.io/RecursiveDenseRetrieval/docs/readout/global.md): GlobalReadout (Eq. 1): every state contributes a sparse softmax over its top-K candidates; states are averaged per level and levels with equal weight.
+- [Realized Paths](https://ukplab.github.io/RecursiveDenseRetrieval/docs/readout/realized.md): PathProduct, ChainOrder (SequenceSum as in MDR, ProbabilityChain as in BeamDR), TerminalState and SelectedSet: readouts that rank only what the search selected.
+- [Fusion Rules](https://ukplab.github.io/RecursiveDenseRetrieval/docs/readout/fusion.md): RRF, post-order RRF (COR), Borda, CombMNZ and max over states: classical fusion rules applied to the same states as the global readout.
+- [Interpolation & Assembly](https://ukplab.github.io/RecursiveDenseRetrieval/docs/readout/model-based.md): RootInterpolation (DC-PRF's readout of a chain), Assembly (set-conditioned selection from the tree's pool, Eq. 9) and StateReadout.
+- [Recovery Fusion](https://ukplab.github.io/RecursiveDenseRetrieval/docs/readout/recovery-fusion.md): The optional recovery view of a multi-hop tree and its z-agreement fusion with the primary global readout (Table 1, + recovery).
+
+## Combinations
+
+- [Configurator](https://ukplab.github.io/RecursiveDenseRetrieval/docs/combinations.md): Pick a search strategy and a readout; see the rdr call and the paper's numbers for that combination.
+
+## Running at Scale
+
+- [Devices & Batching](https://ukplab.github.io/RecursiveDenseRetrieval/docs/execution.md): Run RDR on one or several GPUs or on CPU: encode and index devices, level-synchronous batching, in-flight batches, exact reproduction mode.
+- [Evaluation](https://ukplab.github.io/RecursiveDenseRetrieval/docs/evaluation.md): Recall@k over gold groups, binary nDCG@10 and α-nDCG@10 as in the paper, and loaders for the paper's benchmarks.
+- [Reproducing the Paper](https://ukplab.github.io/RecursiveDenseRetrieval/docs/reproduce.md): One configuration per group of paper tables, a runner that reads each traversal with every readout of the table, and an aggregator that compares with the paper.
+
+## API Reference
+
+- [API Reference: overview](https://ukplab.github.io/RecursiveDenseRetrieval/docs/api.md): Every class and function of the rdr package, generated from its docstrings.
+- [Retriever & Encoder](https://ukplab.github.io/RecursiveDenseRetrieval/docs/api/retriever.md): Generated reference of rdr: Retriever & Encoder.
+- [Prompts & Instructions](https://ukplab.github.io/RecursiveDenseRetrieval/docs/api/prompts.md): Generated reference of rdr: Prompts & Instructions.
+- [Index](https://ukplab.github.io/RecursiveDenseRetrieval/docs/api/dense-index.md): Generated reference of rdr: Index.
+- [Search Strategies](https://ukplab.github.io/RecursiveDenseRetrieval/docs/api/search.md): Generated reference of rdr: Search Strategies.
+- [Readouts](https://ukplab.github.io/RecursiveDenseRetrieval/docs/api/readout.md): Generated reference of rdr: Readouts.
+- [Evaluation](https://ukplab.github.io/RecursiveDenseRetrieval/docs/api/evaluation.md): Generated reference of rdr: Evaluation.
+
+## Optional
+
+- [Project website](https://ukplab.github.io/RecursiveDenseRetrieval/): overview, results and the video
+- [Combinations](https://ukplab.github.io/RecursiveDenseRetrieval/combinations/): the search and readout strategies animated side by side, with the package call and the measured numbers of each combination
+- [Retrieval comparison](https://ukplab.github.io/RecursiveDenseRetrieval/retrieval-comparison/): rankings of a single Qwen3-Embedding-8B lookup and of RDR side by side on example queries, gold evidence marked
+- [README](https://raw.githubusercontent.com/UKPLab/RecursiveDenseRetrieval/main/README.md): overview of the repository
+- [REPRODUCE.md](https://raw.githubusercontent.com/UKPLab/RecursiveDenseRetrieval/main/REPRODUCE.md): reproducing every table of the paper with Python code
+- [Agent skill](https://raw.githubusercontent.com/UKPLab/RecursiveDenseRetrieval/main/skills/recursive-dense-retrieval/SKILL.md): RDR's search tools for assistants (MCP server or Python functions)
+- [BrowseComp-Plus agent experiments](https://raw.githubusercontent.com/UKPLab/RecursiveDenseRetrieval/main/browsecomp_plus/README.md): RDR as an agent's search tool, results by query id
+- [Model card](https://huggingface.co/UKPLab/RDR-8B): UKPLab/RDR-8B on the Hugging Face Hub

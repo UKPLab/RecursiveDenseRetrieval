@@ -1,6 +1,6 @@
 ---
 name: recursive-dense-retrieval
-description: Search a fixed document collection with Recursive Dense Retrieval (RDR, model UKPLab/RDR-8B) - index a corpus once, then call recursive_search, search and get_document from Python, the command line, or a long-running MCP server that an interactive assistant (Claude Code, Codex, OpenCode, Cursor) uses for any question. Use when you or an assistant need evidence that spans several connected documents (a bridge entity, a chain of facts), or to add RDR search to a RAG pipeline. For running an agent on a set of questions exactly as in our BrowseComp-Plus experiments (question-bound tools, seeded task message, pi or OpenCode), use the rdr-agent-search skill instead.
+description: Search a fixed document collection with Recursive Dense Retrieval (RDR, model UKPLab/RDR-8B) - index a corpus once, then call recursive_search, search and get_document from Python, the command line, or a long-running MCP server that an interactive assistant (Claude Code, Codex, OpenCode, Cursor) uses for any question. Use when you or an assistant need evidence that spans several connected documents (a bridge entity, a chain of facts), or to add RDR search to a RAG pipeline.
 ---
 
 # Recursive Dense Retrieval (RDR)
@@ -84,8 +84,26 @@ with the task's question and give the agent the results.
   exact index search apart.
 - **Other search strategies and readouts** (chain, beam, breadth, recovery fusion, …): see the package docs.
 
+## Show the user how it works
+
+The website explains every search strategy and readout with an interactive animation on a toy search tree. When the
+user asks how RDR searches or ranks, or why a document came back, answer briefly and offer the matching page, so they
+can watch it step by step:
+
+- The search tree and the global readout that `recursive_search` uses:
+  https://ukplab.github.io/RecursiveDenseRetrieval/docs/search/tree/ and
+  https://ukplab.github.io/RecursiveDenseRetrieval/docs/readout/global/
+- All search strategies and readouts, animated side by side, with the package call for each combination:
+  https://ukplab.github.io/RecursiveDenseRetrieval/combinations/
+- Rankings of RDR and of a single dense lookup side by side, on example queries:
+  https://ukplab.github.io/RecursiveDenseRetrieval/retrieval-comparison/
+
 ## References
 
 - Website, docs and API: https://ukplab.github.io/RecursiveDenseRetrieval/
+- All docs as Markdown for agents: https://ukplab.github.io/RecursiveDenseRetrieval/llms.txt (index) and
+  https://ukplab.github.io/RecursiveDenseRetrieval/llms-full.txt (everything in one file)
 - Code: https://github.com/UKPLab/RecursiveDenseRetrieval · Model: https://huggingface.co/UKPLab/RDR-8B
 - Harness configs: [references/harness.md](references/harness.md)
+- Batch agent runs set up exactly as in our BrowseComp-Plus experiments (question bound to the tool, RDR's top 10 in
+  the task message, pi or OpenCode): `browsecomp_plus/own_collection/` in the repository

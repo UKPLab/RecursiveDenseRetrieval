@@ -20,7 +20,7 @@
 <p align="center">
   <a href="https://ukplab.github.io/RecursiveDenseRetrieval/docs/quickstart/">Quickstart</a> ·
   <a href="https://ukplab.github.io/RecursiveDenseRetrieval/combinations/">Combinations</a> ·
-  <a href="#rdr-in-agents-skills-mcp-and-browsecomp-plus">Agent skills &amp; MCP</a> ·
+  <a href="#rdr-in-agents-skill-mcp-and-browsecomp-plus">Agent skill &amp; MCP</a> ·
   <a href="REPRODUCE.md">Reproduce the paper</a>
 </p>
 
@@ -160,16 +160,14 @@ mean nDCG@10 over five suites:
 The [configurator](https://ukplab.github.io/RecursiveDenseRetrieval/combinations/) lists every measured combination
 per suite.
 
-## RDR in agents: skills, MCP and BrowseComp-Plus
+## RDR in agents: skill, MCP and BrowseComp-Plus
 
-**Skills** in the Agent Skills format (Claude Code, Codex, OpenCode, Cursor, pi and others), installed with
-[skills](https://github.com/vercel-labs/skills):
+**Skill** in the Agent Skills format (Claude Code, Codex, OpenCode, Cursor, pi and others), installed with
+[skills](https://github.com/vercel-labs/skills). It gives an assistant RDR's search tools, as an MCP server or as
+Python functions, for any question:
 
 ```bash
-# always-on search tools for an assistant (MCP server or Python functions), any question
-npx skills add UKPLab/RecursiveDenseRetrieval --skill recursive-dense-retrieval
-# per-question agent runs (pi, OpenCode, Claude Code), set up as in our BrowseComp-Plus experiments
-npx skills add UKPLab/RecursiveDenseRetrieval --skill rdr-agent-search
+npx skills add UKPLab/RecursiveDenseRetrieval
 ```
 
 **MCP server** without the skill installer: build an index once, then serve `recursive_search`, `search` and
@@ -185,6 +183,7 @@ python skills/recursive-dense-retrieval/scripts/rdr_tools.py serve ./rdr_index
 retrieval services, the official evaluation and all results by query id. With DeepSeek V4.1 Flash in pi, RDR as the
 dense search tool reaches 85.18% accuracy against 81.93% with Qwen3-Embedding-8B. With BM25 keyword search added to
 both, the two are level (88.80% vs. 88.19%). No benchmark text and no agent trajectories are published.
+[`browsecomp_plus/own_collection/`](browsecomp_plus/own_collection/) runs the same agent setup on your own collection.
 
 ## Reproducing the paper
 
