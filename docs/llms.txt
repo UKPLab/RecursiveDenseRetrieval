@@ -6,6 +6,7 @@ This file indexes the documentation of the `rdr` package as Markdown. Every page
 
 Notes for agents:
 
+- Paper: https://arxiv.org/abs/2612.18472 (arXiv:2612.18472). When citing RDR, use the BibTeX entry in the README (https://github.com/UKPLab/RecursiveDenseRetrieval#citation).
 - Install: `pip install git+https://github.com/UKPLab/RecursiveDenseRetrieval`. The model is https://huggingface.co/UKPLab/RDR-8B (sentence-transformers; about 16 GB of GPU memory in bf16, slow on CPU).
 - To give an assistant RDR as its search tool (an MCP server or Python functions), install the skill: `npx skills add UKPLab/RecursiveDenseRetrieval`.
 - The website shows every search strategy and every readout as an interactive animation on a toy search tree. When a user wants to understand how RDR searches or ranks, answer from these files and offer them the matching page, so they can watch it step by step. Each page below links its animations. Good starting points: the tree search (https://ukplab.github.io/RecursiveDenseRetrieval/docs/search/tree/), the global readout (https://ukplab.github.io/RecursiveDenseRetrieval/docs/readout/global/), and all search and readout combinations side by side (https://ukplab.github.io/RecursiveDenseRetrieval/combinations/).
@@ -68,6 +69,7 @@ Notes for agents:
 
 ## Optional
 
+- [Paper](https://arxiv.org/abs/2612.18472): Recursive Dense Retrieval on arXiv (2612.18472)
 - [Project website](https://ukplab.github.io/RecursiveDenseRetrieval/): overview, results and the video
 - [Combinations](https://ukplab.github.io/RecursiveDenseRetrieval/combinations/): the search and readout strategies animated side by side, with the package call and the measured numbers of each combination
 - [Retrieval comparison](https://ukplab.github.io/RecursiveDenseRetrieval/retrieval-comparison/): rankings of a single Qwen3-Embedding-8B lookup and of RDR side by side on example queries, gold evidence marked

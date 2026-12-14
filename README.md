@@ -10,6 +10,7 @@
 </p>
 
 <p align="center">
+  <a href="https://arxiv.org/abs/2612.18472"><img src="https://img.shields.io/badge/arXiv-2612.18472-b31b1b?logo=arxiv&logoColor=white" alt="arXiv"></a>
   <a href="https://ukplab.github.io/RecursiveDenseRetrieval/"><img src="https://img.shields.io/badge/Website-RDR-1f6feb?logo=googlechrome&logoColor=white" alt="Website"></a>
   <a href="https://huggingface.co/UKPLab/RDR-8B"><img src="https://img.shields.io/badge/Hugging%20Face-UKPLab%2FRDR--8B-FFD21E?logo=huggingface&logoColor=black" alt="Model on Hugging Face"></a>
   <a href="https://ukplab.github.io/RecursiveDenseRetrieval/docs/"><img src="https://img.shields.io/badge/Docs-API%20%26%20guides-4c51bf?logo=readthedocs&logoColor=white" alt="Docs"></a>
@@ -18,11 +19,29 @@
 </p>
 
 <p align="center">
+  <a href="https://arxiv.org/abs/2612.18472">Paper</a> ·
   <a href="https://ukplab.github.io/RecursiveDenseRetrieval/docs/quickstart/">Quickstart</a> ·
   <a href="https://ukplab.github.io/RecursiveDenseRetrieval/combinations/">Combinations</a> ·
   <a href="#rdr-in-agents-skill-mcp-and-browsecomp-plus">Agent skill &amp; MCP</a> ·
   <a href="REPRODUCE.md">Reproduce the paper</a>
 </p>
+
+<details>
+<summary><b>Cite RDR (BibTeX)</b></summary>
+
+```bibtex
+@misc{erker2026recursivedenseretrieval,
+  title         = {Recursive Dense Retrieval},
+  author        = {Erker, Justus-Jonas and Paul, Indraneil and Yadav, Nishchay and Reimers, Nils and Glava{\v{s}}, Goran and Gurevych, Iryna},
+  year          = {2026},
+  eprint        = {2612.18472},
+  archivePrefix = {arXiv},
+  primaryClass  = {cs.IR},
+  url           = {https://arxiv.org/abs/2612.18472}
+}
+```
+
+</details>
 
 ---
 
@@ -195,12 +214,18 @@ readout of that table, and an aggregator that compares the results with the pape
 
 ## Citation
 
+If you use RDR, RDR-8B or the `rdr` package, please cite the paper
+([arXiv:2612.18472](https://arxiv.org/abs/2612.18472)):
+
 ```bibtex
-@misc{erker2026rdr,
-  title  = {Recursive Dense Retrieval},
-  author = {Erker, Justus-Jonas and Paul, Indraneil and Yadav, Nishchay and Reimers, Nils and Glava{\v{s}}, Goran and Gurevych, Iryna},
-  year   = {2026},
-  url    = {https://github.com/UKPLab/RecursiveDenseRetrieval}
+@misc{erker2026recursivedenseretrieval,
+  title         = {Recursive Dense Retrieval},
+  author        = {Erker, Justus-Jonas and Paul, Indraneil and Yadav, Nishchay and Reimers, Nils and Glava{\v{s}}, Goran and Gurevych, Iryna},
+  year          = {2026},
+  eprint        = {2612.18472},
+  archivePrefix = {arXiv},
+  primaryClass  = {cs.IR},
+  url           = {https://arxiv.org/abs/2612.18472}
 }
 ```
 

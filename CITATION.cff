@@ -1,0 +1,40 @@
+cff-version: 1.2.0
+message: "If you use RDR, RDR-8B or the rdr package, please cite the paper below."
+type: software
+title: "Recursive Dense Retrieval"
+authors:
+  - family-names: Erker
+    given-names: Justus-Jonas
+  - family-names: Paul
+    given-names: Indraneil
+  - family-names: Yadav
+    given-names: Nishchay
+  - family-names: Reimers
+    given-names: Nils
+  - family-names: Glavaš
+    given-names: Goran
+  - family-names: Gurevych
+    given-names: Iryna
+repository-code: "https://github.com/UKPLab/RecursiveDenseRetrieval"
+url: "https://ukplab.github.io/RecursiveDenseRetrieval/"
+license: Apache-2.0
+preferred-citation:
+  type: article
+  title: "Recursive Dense Retrieval"
+  authors:
+    - family-names: Erker
+      given-names: Justus-Jonas
+    - family-names: Paul
+      given-names: Indraneil
+    - family-names: Yadav
+      given-names: Nishchay
+    - family-names: Reimers
+      given-names: Nils
+    - family-names: Glavaš
+      given-names: Goran
+    - family-names: Gurevych
+      given-names: Iryna
+  journal: "arXiv preprint arXiv:2612.18472"
+  year: 2026
+  doi: "10.48550/arXiv.2612.18472"
+  url: "https://arxiv.org/abs/2612.18472"
