@@ -1,0 +1,2 @@
+# sdist = package + metadata; the test suite needs reproduce/ and scripts/ from the repository
+prune tests

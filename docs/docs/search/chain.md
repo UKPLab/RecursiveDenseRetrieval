@@ -65,7 +65,7 @@ The same four chain states give very different rankings depending on the readout
 
 Four chained encodings reach 80.72 Recall@5 on MuSiQue at 0.15 s per question (Table 18). On single-hop suites the chain with the global readout reaches 57.95 mean nDCG@10, against 54.31 for its terminal state and 57.57 for DC-PRF's interpolation (Tables 3b, 24, 27).
 
-Branching adds significant Recall@5 over the aggregated chain on BrowseComp+ (+2.14) and FRAMES (+3.32), but not on MuSiQue or FanOutQA (Appendix H). Readouts for chains are on [Realized paths](https://ukplab.github.io/RecursiveDenseRetrieval/docs/readout/realized.md) and [Interpolation & Assembly](https://ukplab.github.io/RecursiveDenseRetrieval/docs/readout/model-based.md).
+Branching adds significant Recall@5 over the aggregated chain on BrowseComp+ (+2.14) and FRAMES (+3.32), but not on MuSiQue or FanOutQA (Appendix G). Readouts for chains are on [Realized paths](https://ukplab.github.io/RecursiveDenseRetrieval/docs/readout/realized.md) and [Interpolation & Assembly](https://ukplab.github.io/RecursiveDenseRetrieval/docs/readout/model-based.md).
 
 ## Reference
 

@@ -5,7 +5,7 @@
  "Recall (%)": 88.57,
  "Search Calls": 44.94,
  "Calibration Error (%)": null,
- "Link": "TODO: model card link",
+ "Link": "https://github.com/UKPLab/RecursiveDenseRetrieval",
  "Evaluation Date": "2026-12-06",
  "Scaffold (custom)": "OpenCode 1.19.3 (headless), its default system prompt and agent loop; tools only (no file, shell or web tools); 45-min wall and 3M-token cap per question; one run per question. Tools: retrieve(query, top_k <= 20) = Qwen3-Embedding-8B dense search; get_document(doc_id); no seed.",
  "Judge": "Qwen/Qwen3-32B with the official scripts_evaluation/evaluate_run.py (BrowseComp-Plus main 0469490)",

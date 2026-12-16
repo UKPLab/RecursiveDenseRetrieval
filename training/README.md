@@ -1,7 +1,6 @@
 # Recursive Dense Retrieval — training package
 
-Everything needed to reproduce the training run or run an ablation on it: the trainer
-itself plus the 32-GPU Determined experiment that drives it.
+The trainer of RDR-8B and the 32-GPU Determined experiment that ran it.
 
 ```
 training/
@@ -18,10 +17,11 @@ training/
     └── accelerate_config_fsdp_multinode.yaml
 ```
 
-The trainer is `train_qwen3_gritlm_style_Clean_ds55lazy.py` (2,578 lines, sha256
-`08dfcf6ded1eaca25c9cb9bc13dab1a103554fa66e2c81208e4781ff5b56ea70`). It has **no
-project-local imports** — only PyTorch, Transformers, Datasets, NumPy, wandb and
-(optionally) `grad_cache` — so it runs anywhere those are installed.
+The trainer is a single file with no project-local imports, only PyTorch, Transformers, Datasets,
+NumPy, wandb and (optionally) `grad_cache`. Its code is the code that trained RDR-8B; since then only
+comments and docstrings were shortened (the original file has sha256
+`08dfcf6ded1eaca25c9cb9bc13dab1a103554fa66e2c81208e4781ff5b56ea70`). It is adapted from the training
+code of GritLM (MIT License); see [`NOTICE`](NOTICE).
 
 > The experiment reads its cluster paths from environment variables: `RDR_WORKSPACE` (the
 > shared workspace with this repository, caches and outputs), `RDR_PYTHON_ENV` (the Python
@@ -33,7 +33,7 @@ project-local imports** — only PyTorch, Transformers, Datasets, NumPy, wandb a
 ## Data contract
 
 Training data is a HuggingFace `datasets` directory loaded with `load_from_disk`
-(memory-mapped Arrow — required, see [Why "lazy"](#why-lazy)). Recognised columns:
+(memory-mapped Arrow; the trainer renders rows on demand). Recognised columns:
 
 | Column | Required | Meaning |
 |---|---|---|
@@ -71,22 +71,11 @@ Two invariants that matter for correctness:
 
 ---
 
-## ⚠️ `train_group_size` — the one setting that silently destroys the dataset
+## `train_group_size`
 
-**Use `--train_group_size 2` with the RRW training set.** Not 3.
-
-The multi-hop portion of the corpus (~43% of rows) is a
-**one-negative** format: `Hard_Negative_2` is empty for *every* one of those rows. When
-`train_group_size >= 3` the trainer requires HN2 and **drops every row that lacks it** —
-silently deleting the entire multi-hop core, which is the part that teaches recursive
-retrieval. Training "succeeds" and the model is quietly much worse.
-
-With `group_size=2` only HN1 is used, empty HN2 is harmless, nothing is dropped. The
-missing negatives are more than covered by in-batch negatives plus
-`--negatives_cross_device` (which pools negatives across all 32 ranks).
-
-If you ablate `train_group_size`, log the post-filter row count and compare it against
-the raw row count. A silent drop is the failure mode.
+Use `--train_group_size 2` (one positive, one hard negative) with the RRW training set. The multi-hop
+rows (about 43%) have no `Hard_Negative_2`, and with `train_group_size >= 3` the trainer drops every row
+without it. In-batch and cross-device negatives (`--negatives_cross_device`) add further negatives.
 
 ---
 
@@ -102,7 +91,7 @@ From `run_multinode.sh`; this run produced RDR-8B (checkpoint 2,319).
 | Effective batch | **2048** | `per_device 4 × grad_accum 16 × 32 GPUs` |
 | Learning rate | `1e-5` | `warmup_stable_decay`, warmup ratio 0.1, `min_lr_ratio 0.0` |
 | Weight decay | 0.01 | |
-| `train_group_size` | **2** | see the warning above |
+| `train_group_size` | **2** | see above |
 | Temperature | 0.02 | InfoNCE |
 | Cross-device negatives | on | |
 | Pooling | `lasttoken`, `--normalized` | left padding |
@@ -134,23 +123,11 @@ restart finds the newest checkpoint with optimizer state and resumes automatical
 a fresh directory starts from the base model. Worst-case loss on preemption is the
 steps since the last save.
 
-**Disk sizing (8B, measured):** a full checkpoint is ~117 GB (`model.safetensors` 30 GB
-+ `pytorch_model_fsdp.bin` 30 GB + `optimizer.bin` 57 GB). Steady state with the limits
-above is ~263 GB, peaking ~380 GB during a save. Two gotchas that cost us real time:
-
-- Only the **newest** checkpoint keeps `model.safetensors`; older retained checkpoints
-  are stripped to `pytorch_model_fsdp.bin`, which is **not** `from_pretrained`-loadable.
-  Copy a checkpoint out while it is still the newest if you want to evaluate it.
-- Over-retention fills quotas and produces a **crash loop**: the save fails
-  (`OSError [Errno 122] Disk quota exceeded`), the job restarts, and re-crashes at the
-  same step. Keep ≥150 GB headroom.
-
-### Why "lazy"
-
-The `_ds55lazy` variant indexes the memory-mapped Arrow dataset instead of materialising
-a Python list per process. With 8 processes per node × 4.7M rows, the eager version
-needed ~1.7 TB of host RAM and was reproducibly `SIGKILL`ed (exit 137) during trainer
-construction. Keep the dataset memory-mapped (`load_from_disk`); do not convert to lists.
+An 8B checkpoint with optimizer state takes about 117 GB (`model.safetensors` 30 GB,
+`pytorch_model_fsdp.bin` 30 GB, `optimizer.bin` 57 GB); with the limits above the run needs about 400 GB
+of disk at peak. Only the newest checkpoint keeps `model.safetensors`; the older ones keep
+`pytorch_model_fsdp.bin`, which `from_pretrained` cannot load, so evaluate a checkpoint while it is
+the newest or convert it.
 
 ---
 
@@ -167,9 +144,7 @@ det experiment create experiment.yaml .      # or: ./submit_experiment.sh
 Requirements: `slots_per_trial: 32` available in the pool, the workspace bind-mounted at
 the same path on every node, and `Qwen/Qwen3-Embedding-8B` present in the HF cache.
 
-> Keep the HF cache **inside the workspace** and set `HF_HOME`/`HF_HUB_CACHE`
-> accordingly. Container `$HOME` is a small overlay; downloading an 8B model into it
-> fails with `OSError 28 (no space left)` mid-run.
+Keep the Hugging Face cache inside the workspace (`HF_HOME`); the container's `$HOME` is small.
 
 ### Without Determined (plain torchrun)
 
@@ -217,25 +192,12 @@ ds = load_from_disk("/path/to/rrw")      # 4,749,724 rows
 
 ## Running an ablation
 
-Recommended discipline, given how easy it is to make an incomparable run:
-
-1. **Change one thing.** Copy the experiment folder, edit `run_multinode.sh`, give it a
-   new `run_name` (⇒ new `OUTPUT_DIR`, so no checkpoint collision) and a new
-   `WANDB_RUN_ID`.
-2. **Keep the effective batch at 2048** unless the batch *is* the ablation. It ties
-   together the LR schedule, the step count and the checkpoint step numbering.
-3. **Compare at matched steps, and prefer final-vs-final.** A longer dataset stretches
-   the WSD schedule, so at the same absolute step a longer run is less annealed and
-   looks worse for reasons unrelated to the data.
-4. **Verify the row count after filtering** (see the `train_group_size` warning).
-5. **Evaluate through [`../evaluation/`](../evaluation/)** with an unchanged protocol, and
-   keep the document rendering identical across arms — otherwise you are measuring the
-   renderer, not the model.
-
-Cheap, informative knobs: `train_group_size` (2 vs 3 — but check the row count),
-`temperature`, `negatives_cross_device` on/off, `passage_max_len`, LR, and document
-instructions present vs RAW (rebuild the dataset with the `*_meta` columns restored into
-the `*_Instruction` columns).
+- Copy the experiment folder and give the run a new `run_name` and `WANDB_RUN_ID`.
+- Keep the effective batch at 2048 unless the batch is the ablation; it determines the LR schedule
+  and the step count.
+- Compare final checkpoints, and check the row count after filtering.
+- Evaluate with [`../reproduce/`](../reproduce/README.md) (the `rdr` package) and the same document
+  rendering in every arm.
 
 ---
 
@@ -251,3 +213,9 @@ Cluster-specific values live in exactly three places:
 3. `setup_det_env.sh` — `DET_MASTER`, the address of your Determined master.
 
 Everything else is portable. The trainer takes no cluster-specific arguments.
+
+## License
+
+The trainer is adapted from GritLM (https://github.com/ContextualAI/gritlm, MIT License), whose GradCache
+training loop follows the Trainer of Hugging Face Transformers (Apache License 2.0). The notices are in
+[`NOTICE`](NOTICE).

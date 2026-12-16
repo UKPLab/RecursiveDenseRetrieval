@@ -300,7 +300,7 @@ def mcp_server(question, bm25, trace):
         rid, method, params = req.get("id"), req.get("method"), req.get("params") or {}
         if method == "initialize":
             res = {"protocolVersion": params.get("protocolVersion", "2024-11-05"), "capabilities": {"tools": {}},
-                   "serverInfo": {"name": "rdr-agent-search", "version": "1"}}
+                   "serverInfo": {"name": "rdr-own-collection", "version": "1"}}
         elif method == "tools/list":
             res = {"tools": tools}
         elif method == "tools/call":

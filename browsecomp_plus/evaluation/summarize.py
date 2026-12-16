@@ -22,9 +22,9 @@ from itertools import combinations
 from pathlib import Path
 
 
-def sign_p(w, l):
-    n = w + l
-    k = min(w, l)
+def sign_p(w, lost):
+    n = w + lost
+    k = min(w, lost)
     return min(1.0, 2 * sum(math.comb(n, i) for i in range(k + 1)) / 2 ** n) if n else 1.0
 
 
@@ -75,9 +75,9 @@ def main():
     for x, y in pairs:
         qs = sorted(set(A[x]) & set(A[y]))
         d = [int(A[x][q]["correct"]) - int(A[y][q]["correct"]) for q in qs]
-        w, l = d.count(1), d.count(-1)
+        w, lost = d.count(1), d.count(-1)
         tests.append({"a": x, "b": y, "n": len(qs), "diff_points": round(100 * st.mean(d), 2),
-                      "se_points": round(100 * st.stdev(d) / math.sqrt(len(d)), 2), "won": w, "lost": l, "sign_p": sign_p(w, l)})
+                      "se_points": round(100 * st.stdev(d) / math.sqrt(len(d)), 2), "won": w, "lost": lost, "sign_p": sign_p(w, lost)})
     (out / "summary.json").write_text(json.dumps(rows, indent=1))
     (out / "paired_official.json").write_text(json.dumps(tests, indent=1))
     (out / "per_query.json").write_text(json.dumps(

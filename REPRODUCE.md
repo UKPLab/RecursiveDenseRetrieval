@@ -25,7 +25,7 @@ first-hop and second-hop states.
 - Training (the RRW data and recipes are released separately).
 - The baselines with other encoders: Qwen3-Embedding-8B, ReasonIR, Octen, BGE-Reasoner, ChatRetriever,
   CoveR, and GRITHopper's own method.
-- LLM reranking (Appendix J).
+- LLM reranking (Appendix I).
 - BRIGHT-Pro, which the paper evaluates with the benchmark's official code.
 
 The package can run other sentence-transformers encoders through the same search and readouts. Those runs
@@ -49,8 +49,10 @@ pip install "recursive-dense-retrieval[eval] @ git+https://github.com/UKPLab/Rec
     load the current Hub revision.
   - TopiOCQA (1M-passage corpus) and the four multi-hop suites read prepared files from a data directory.
     The file formats are listed in [`reproduce/README.md`, section 2](reproduce/README.md#2-data), and their
-    construction (query samples, chunking, corpus selection) in Appendix B.1 of the paper. The prepared files
-    themselves are not distributed with the package yet.
+    construction (query samples, chunking, corpus selection) in Appendix A.1 of the paper. The data is not
+    redistributed; a script per suite in [`reproduce/data/`](reproduce/data/) downloads it from the public source
+    and checks it against the paper's files (MuSiQue: `python reproduce/data/prepare_musique.py --out data/musique`;
+    the other suites follow).
 - **Cost.**
   - **Document encoding** is a one-off cost, cached with `cache_dir=`. For example, the 11,656 MuSiQue
     passages take about 5 minutes on one A100. TopiOCQA's 1M passages dominate the single-hop cost.
@@ -105,7 +107,7 @@ def ndcg10(task, rankings):
 
 
 def suite_score(suite, per_task):
-    """The paper's suite aggregation (Appendix B.1). per_task: [(task, per-query values), ...]."""
+    """The paper's suite aggregation (Appendix A.1). per_task: [(task, per-query values), ...]."""
     if suite == "topiocqa":                       # query mean
         return 100 * float(np.mean([v for _, vals in per_task for v in vals]))
     if suite == "toolret":                        # macro over the 35 query groups
@@ -156,7 +158,7 @@ The single-hop layout also has two variants that use the **continuation** instru
 package; the paper evaluates it with the benchmark's official code. Its root string `instructions.BRIGHT_PRO_ROOT`
 already starts with `Instruct: `, so passing it as `instruction=` repeats that prefix.
 
-The update instructions, verbatim (`rdr.instructions`, Table 7 / Appendix B.5):
+The update instructions, verbatim (`rdr.instructions`, Table 7 / Appendix A.5):
 
 | Key | Used for | Text |
 |---|---|---|
@@ -241,7 +243,7 @@ In June 1982, Diego Maradona was signed for a world record fee of £5 million fr
 ```
 </details>
 
-<details><summary>The optional recovery view of the same selections (Table 1 "+ recovery", Appendix E.1)</summary>
+<details><summary>The optional recovery view of the same selections (Table 1 "+ recovery", Appendix D.1)</summary>
 
 The recovery view re-encodes every realized selection a second time and marks its last observation as
 incorrect. It does this whether or not that document is relevant. The view never changes which states the
@@ -490,10 +492,11 @@ python reproduce/aggregate.py --config reproduce/configs/multihop_tree.yaml --re
 The configuration `multihop_tree.yaml` reads this traversal with 16 readouts, which also cover Tables 3b,
 15, 19, 20 and 21 (Section 6).
 
-**Gold labels** (Table 4):
+**Relevance labels** (Appendix A.1 and A.3):
 
 - MuSiQue credits supporting paragraphs.
-- BrowseComp+ credits evidence documents.
+- BrowseComp+ credits its evidence documents (`qrel_evidence`), as the official evaluator does, not the smaller
+  gold set (`qrel_golds`, a subset of evidence). Evidence is the harder setting.
 - FanOutQA and FRAMES credit any passage of a relevant source group.
 
 **Recovery view wording.** The configurations use the package default for the recovery view: the
@@ -558,7 +561,7 @@ These are the values printed in Table 2. The parity checks (Section 8) cover the
 48.17 (the per-query run, 48.11). Full CoIR (all 20 subsplits) was not checked. On the 17,901-query sample,
 the package is 0.68 (root) and 0.32 (tree) below the paper.
 
-**Suite conventions** (Appendix B.1), as implemented by `suite_score`:
+**Suite conventions** (Appendix A.1), as implemented by `suite_score`:
 
 - BRIGHT includes all twelve domains, macro-averaged.
 - NanoBEIR is the 13-task macro.
@@ -595,7 +598,7 @@ commands of Section 3.
 
 ## 5. Table 3: search × readout
 
-Every search runs once per suite, and all of its readouts read that traversal (Appendix F). Some readouts
+Every search runs once per suite, and all of its readouts read that traversal (Appendix E). Some readouts
 need extra state:
 
 - `RootInterpolation` (DC-PRF) needs the state vectors: `keep_embeddings=True`.

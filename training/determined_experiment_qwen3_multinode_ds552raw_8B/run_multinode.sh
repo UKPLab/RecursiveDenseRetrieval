@@ -16,13 +16,9 @@ export PATH="$RDR_PYTHON_ENV/bin:$PATH"
 export PYTHONPATH="$RDR_WORKSPACE:$PYTHONPATH"
 
 # ---------------------------------------------------------------------------
-# FAST GPU PREFLIGHT (2026-07-19). If this node's GPUs aren't usable, FAIL IN
-# SECONDS instead of after ~14 min of dataset preprocessing — so Determined
-# restarts onto another node quickly. CAVEAT: the cluster's pre-container
-# `nvidia-container-cli: detection error` hook aborts BEFORE this script runs,
-# so this cannot catch that specific failure; it catches flaky/missing-GPU
-# nodes whose container did start. (This script is sourced, so exit 1 aborts
-# the container.)
+# GPU preflight: if this node's GPUs are not usable, fail in seconds instead of after the dataset
+# preprocessing, so that Determined restarts the trial on another node. (This script is sourced, so
+# exit 1 aborts the container.)
 # ---------------------------------------------------------------------------
 if ! nvidia-smi -L >/dev/null 2>&1; then
     echo "❌ PREFLIGHT FAIL: nvidia-smi broken on $(hostname) — bad GPU node, aborting fast"
@@ -45,7 +41,7 @@ export TMPDIR="$RDR_WORKSPACE/.tmp"
 export PYTORCH_CUDA_ALLOC_CONF=max_split_size_mb:256
 export CUDA_LAUNCH_BLOCKING=0
 
-# NCCL settings - CRITICAL for GritLM FSDP + GradCache
+# NCCL settings for FSDP + GradCache
 # Increased timeout to handle variable-length batch processing
 export NCCL_ASYNC_ERROR_HANDLING=1
 export TORCH_NCCL_ASYNC_ERROR_HANDLING=1
@@ -57,14 +53,9 @@ export NCCL_IB_TIMEOUT=24
 export NCCL_IB_RETRY_CNT=13
 
 # ============================================================================
-# FSDP via Accelerate ENV VARS (2026-07-19 — THE fix for the 8B OOM).
-# The trainer builds Accelerator() with NO fsdp_plugin and reads FSDP from
-# accelerator.state.fsdp_plugin, which Accelerate only populates from these env
-# vars (we launch via determined.launch.torch_distributed, NOT `accelerate
-# launch`, so the accelerate YAML is never parsed). Without these the 8B model +
-# AdamW is REPLICATED per GPU (~77 GiB, constant regardless of batch/seq → OOM).
-# These mirror accelerate_config_fsdp_multinode.yaml → FULL_SHARD across all 32
-# GPUs (~sharded params/opt ≈ a few GB/GPU) + activation checkpointing.
+# FSDP via Accelerate environment variables. The job is launched with determined.launch.torch_distributed,
+# not `accelerate launch`, so the trainer's Accelerator() reads its FSDP plugin from these variables.
+# They mirror accelerate_config_fsdp_multinode.yaml: FULL_SHARD across all 32 GPUs.
 # ============================================================================
 export ACCELERATE_USE_FSDP=true
 export FSDP_SHARDING_STRATEGY=FULL_SHARD
@@ -75,15 +66,8 @@ export FSDP_STATE_DICT_TYPE=FULL_STATE_DICT
 export FSDP_OFFLOAD_PARAMS=false
 export FSDP_USE_ORIG_PARAMS=true
 export FSDP_SYNC_MODULE_STATES=true
-# 2026-07-20 THE BUG: setting this =true together with the trainer's
-# gradient_checkpointing=True makes HF Trainer.__init__ raise
-# "ValueError: activation_checkpointing in FSDP config and gradient_checkpointing
-# in training arg can't be set to True simultaneously" (transformers/trainer.py:463)
-# -> all ranks crash at `trainer = Qwen3GradCacheTrainer(` -> exit 137 -> restart
-# storm hits the flaky nvidia hook. This was the REAL, deterministic killer of
-# every run (NOT host-RAM, NOT the cluster — 0 MemoryError/CUDA-OOM in logs).
-# Earlier runs trained with gradient_checkpointing=True and FSDP-AC effectively OFF
-# (accelerate YAML never parsed under torch_distributed). Keep AC via the HF arg.
+# Activation checkpointing comes from the trainer argument gradient_checkpointing=True. Setting
+# FSDP activation checkpointing as well makes the HF Trainer raise a ValueError (both may not be set).
 export FSDP_ACTIVATION_CHECKPOINTING=false
 export FSDP_CPU_RAM_EFFICIENT_LOADING=true   # only rank0 loads model to host RAM
 
@@ -117,14 +101,10 @@ DATASET_PATH="$RDR_TRAIN_DATA"
 MODEL_NAME="Qwen/Qwen3-Embedding-8B"
 
 # =============================================================================
-# PREEMPTION-SAFE CHECKPOINTING (2026-07-18)
+# PREEMPTION-SAFE CHECKPOINTING
 # =============================================================================
-# STABLE output dir (NO timestamp) so that a Determined restart after preemption
-# lands in the SAME folder. We pass --continue_from == --output_dir on EVERY
-# launch: first run finds no checkpoint -> starts fresh; a restart finds the
-# latest checkpoint (with optimizer state) and auto-resumes. Combined with
-# max_restarts: 10 in experiment.yaml, a preemption loses at most the steps
-# since the last persistent checkpoint (every 50 steps), not the whole run.
+# A fixed output folder with --continue_from == --output_dir: a fresh launch starts from the base
+# model, a restart after preemption resumes from the newest checkpoint in the same folder.
 OUTPUT_DIR="${RDR_OUTPUT_DIR:-$RDR_WORKSPACE/models/${run_name}}"
 CONTINUE_FROM="$OUTPUT_DIR"
 if ls "$OUTPUT_DIR"/checkpoint-* >/dev/null 2>&1; then
@@ -133,24 +113,15 @@ else
     echo "🆕 Fresh run -> $OUTPUT_DIR"
 fi
 
-# Batch size (2026-07-19). The trainer repurposes per_device_train_batch_size as
-# the GradCache CHUNK size (gc_chunk_size = original per_device) and pins the
-# EFFECTIVE batch to per_device * GAS * world_size. First 32-GPU attempt used
-# per_device=8 (gc_chunk=8) x GAS-default(8) x 32 = 2048 and OOM'd on the first
-# step (A100 80GB full — the mixture has long context-injected sequences at
-# 4096 tokens). FIX: halve the GradCache micro-batch to gc_chunk=4 (≈half the
-# peak activation memory) and DOUBLE GAS to 16 so the product stays 64 →
-# EFFECTIVE BATCH UNCHANGED = 4 * 16 * 32 = 2048. LR schedule (2108 steps) and
-# LR 1e-5 are therefore unaffected; only peak memory drops.
+# Batch size. The trainer uses per_device_train_batch_size as the GradCache chunk size and keeps the
+# effective batch at per_device x gradient accumulation x world size = 4 x 16 x 32 = 2048 (with RRW's
+# 4,749,724 rows: 2,319 optimizer steps). A chunk of 4 keeps the peak activation memory of the
+# 4096-token context states within an 80 GB GPU.
 PER_DEVICE_BATCH=4
-GRAD_ACCUM=16      # gc_chunk(4) x GAS(16) x 32 GPUs = 2048 effective (FSDP now shards the 8B, so memory has headroom)
+GRAD_ACCUM=16      # gc_chunk(4) x GAS(16) x 32 GPUs = 2048 effective
 
-# LR Schedule: warmup_stable_decay, auto-sized to the FINAL dataset length.
-# CHANGE 2026-07-18: peak LR 2e-5 -> 1e-5 (continuing from an already-good
-# init; 2e-5 was too aggressive for the larger/harder mix). Warmup kept at
-# the SAME RELATIVE length (10% linear) — auto-scales with total steps so the
-# ramp-to-peak stays proportional; peak is just lower. (To instead hold the
-# ABSOLUTE 488-step warmup of the old 10M run, set WARMUP_STEPS_OVERRIDE=488.)
+# LR schedule: warmup_stable_decay, sized to the dataset length at launch; 10% linear warmup to the
+# peak LR of 1e-5. (WARMUP_STEPS_OVERRIDE sets an absolute warmup length instead.)
 LEARNING_RATE=1e-5
 WARMUP_RATIO=0.1
 LR_SCHEDULER="warmup_stable_decay"
@@ -180,11 +151,7 @@ RUN_ARGS=(
     --model_name_or_path "$MODEL_NAME"
     --output_dir "$OUTPUT_DIR"
     --train_data "$DATASET_PATH"
-    # 2026-07-20: use PRE-TOKENIZED memory-mapped Arrow (loaded shared, not an
-    # 8x-per-node Python list) — fixes the reproducible host-RAM SIGKILL (exit
-    # 137) at trainer construction (~4.7M rows x 8 procs/node would need ~1.7TB of
-    # host RAM). Memory-mapped => near-zero per-proc RAM.
-    # (on-the-fly LAZY dataset via --train_data + patched ReasonIRDataset; no pre-tokenization)
+    # the training set stays memory-mapped (Arrow) and is tokenized on the fly
     --do_train
     --num_train_epochs 1
     --per_device_train_batch_size $PER_DEVICE_BATCH
@@ -195,16 +162,12 @@ RUN_ARGS=(
     --warmup_ratio $WARMUP_RATIO
     --lr_scheduler_kwargs "{\"num_stable_steps\": $NUM_STABLE_STEPS, \"num_decay_steps\": $NUM_DECAY_STEPS, \"min_lr_ratio\": $MIN_LR_RATIO}"
     --logging_steps 10
-    # 2026-07-21: save every 50 (was 10). With persistent_checkpoint_steps=50 every
-    # save is now a persistent checkpoint (no more emergency ones). Resuming from
-    # step 200 => next checkpoint at 250.
+    # a persistent checkpoint every 50 steps
     --save_steps 50
     --persistent_checkpoint_steps 50
-    # 2026-07-21 DISK FIX: was 100 (=> up to 100 x ~90GB = 9TB!). That over-retention
-    # is what filled the workspace quota at step ~210. Keep only the newest 3.
+    # keep the newest 3 checkpoints (an 8B checkpoint with optimizer state is about 90 GB)
     --save_total_limit 3
-    # keep the (60GB) optimizer state in the latest 2 checkpoints only -> always a
-    # healthy resume point + one fallback, without paying 60GB on every retained ckpt.
+    # the optimizer state (about 60 GB) only in the newest 2 checkpoints
     --optimizer_state_save_limit 2
     --seed 42
     --dataloader_drop_last
@@ -217,12 +180,8 @@ RUN_ARGS=(
     --attn_implementation "flash_attention_2"
     --query_max_len $QUERY_MAX_LEN
     --passage_max_len $PASSAGE_MAX_LEN
-    # CRITICAL (2026-07-18): group_size=2 (1 pos + 1 neg), NOT 3.
-    # The multi-hop part of RRW (about 43% of the rows) is a 1-negative format
-    # (Hard_Negative_2 empty for ALL rows). At group_size=3 the trainer drops
-    # every row whose HN2 is empty -> it would silently delete the ENTIRE
-    # multi-hop core. group_size=2 uses only HN1, so empty HN2 is a non-issue
-    # and nothing is dropped. In-batch + cross-device negatives supply the rest.
+    # 1 positive + 1 hard negative: the multi-hop rows of RRW (about 43%) have no second hard negative,
+    # and train_group_size 3 would drop them. In-batch and cross-device negatives add the rest.
     --train_group_size 2
     --use_harmonized_batching False
     --report_to "wandb"
@@ -253,7 +212,7 @@ echo "============================================================"
 echo "mode is '$1'"
 
 if [ "$1" = multinode ]; then
-    # Export the args like colleague does
+    # pass the argument array to the per-node launcher
     export RUN_ARGS_DUMP
     RUN_ARGS_DUMP="$(declare -p RUN_ARGS)"
 fi

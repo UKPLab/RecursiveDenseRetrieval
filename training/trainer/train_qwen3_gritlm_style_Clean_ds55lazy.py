@@ -1,7 +1,10 @@
 #!/usr/bin/env python3
 """
-GritLM-style training for Qwen3 with FSDP + GradCache support
-Based on GritLM implementation but adapted for Qwen3 embedding model training
+Trainer of RDR-8B: contrastive fine-tuning of Qwen3-Embedding-8B with FSDP and GradCache.
+
+Adapted from the training code of GritLM (https://github.com/ContextualAI/gritlm, MIT License,
+Copyright (c) 2024 ContextualAI), whose GradCache training loop follows the Trainer of Hugging Face
+Transformers (Apache License 2.0). See training/NOTICE.
 """
 
 import logging
@@ -13,13 +16,13 @@ from typing import List, Optional, Iterator
 import glob
 import re
 
-# Memory optimizations (like GritLM)
+# CUDA allocator and NCCL settings
 os.environ["PYTORCH_CUDA_ALLOC_CONF"] = "max_split_size_mb:256"
 os.environ["TOKENIZERS_PARALLELISM"] = "false"  # Avoid warnings
 os.environ["CUDA_LAUNCH_BLOCKING"] = "0"  # Async CUDA operations
 os.environ["TORCH_NCCL_ASYNC_ERROR_HANDLING"] = "1"  # Better error handling
-# CRITICAL: GritLM requires this for FSDP + GradCache timeout handling
-os.environ["NCCL_ASYNC_ERROR_HANDLING"] = "1"  # Required by GritLM
+# needed for NCCL timeout handling with FSDP + GradCache
+os.environ["NCCL_ASYNC_ERROR_HANDLING"] = "1"
 
 # Weights & Biases: authenticate with `wandb login` or WANDB_API_KEY in your environment (never in code).
 # Project and entity can be set with WANDB_PROJECT / WANDB_ENTITY.
@@ -87,43 +90,9 @@ except ImportError:
 HOME = os.environ.get("RDR_TRAIN_HOME", os.getcwd())
 
 """
-RESUME TRAINING USAGE:
-======================
-
-If your training crashes after many hours, you can resume from where you left off:
-
-METHOD 1: Auto-resume (Recommended) ⭐
--------------------------------------
-Provide the model folder path and the script will automatically find the latest checkpoint with optimizer state:
-
-    python train_qwen3_gritlm_style_SaveOptimizer_old.py \
-        --continue_from /path/to/models/Qwen3-ReasonIR-4B-fsdp-gritlm-20250106_143022 \
-        --save_optimizer_state True \
-        ... (all other original training args - but DON'T provide --output_dir)
-
-This will:
-1. Scan the folder for checkpoint-* directories
-2. Find the latest checkpoint that has optimizer state saved
-3. Resume training from that exact point (with optimizer state)
-4. Continue saving checkpoints in the same folder
-5. Automatically set output_dir to the continue_from folder
-
-CRITICAL: Do NOT provide --output_dir when using --continue_from!
-          The output_dir will be automatically set to match continue_from.
-
-METHOD 2: Manual resume
-------------------------
-Specify the exact checkpoint folder:
-
-    python train_qwen3_gritlm_style_SaveOptimizer_old.py \
-        --checkpoint_folder /path/to/models/Qwen3-ReasonIR-4B-fsdp-gritlm-20250106_143022/checkpoint-1500 \
-        --output_dir /path/to/models/Qwen3-ReasonIR-4B-fsdp-gritlm-20250106_143022 \
-        ... (other args)
-
-IMPORTANT: 
-- Make sure --save_optimizer_state was True during the original training run
-- The --output_dir MUST match the original model folder for proper resuming
-- If output_dir doesn't match, training will start from step 0 again!
+Resuming: pass --continue_from <the run's output folder> (without --output_dir). The run continues from the
+newest checkpoint that has an optimizer state, in the same folder. Alternatively, pass --checkpoint_folder
+<checkpoint directory> together with --output_dir <the run's folder>. Both need --save_optimizer_state True.
 """
 
 @dataclass
@@ -141,16 +110,13 @@ class DataArguments:
     query_max_len: int = field(default=512)
     passage_max_len: int = field(default=512)
     
-    # CRITICAL: train_group_size = number of passages per query (1 pos + N neg)
-    # Must be consistent across all samples for correct loss calculation!
+    # number of passages per query (1 positive + N negatives)
     train_group_size: int = field(default=3)  # 1 pos + 2 neg for unified format
     
-    # Harmonized batching configuration (like GRITLM)
+    # source-homogeneous batching
     use_harmonized_batching: bool = field(default=False)  # Default: False = basic distributed Random sampler
     
-    # PRE-TOKENIZED DATA: Path to preprocessed dataset (created by preprocess_training_data.py)
-    # When provided, skips all text processing and tokenization for instant loading
-    # Use this when resuming training to avoid 15+ minute preprocessing time
+    # optional: path to a pre-tokenized copy of the training set
     preprocessed_data_path: Optional[str] = field(default=None)
 
 @dataclass
@@ -159,55 +125,39 @@ class CustomTrainingArguments(TrainingArguments):
     temperature: float = field(default=0.02)
     negatives_cross_device: bool = field(default=True)
     
-    # MEMORY-SAFE GritLM configuration for 1024 global batch size
-    per_device_train_batch_size: int = field(default=16)  # Reduced from 32 for memory safety
-    gradient_accumulation_steps: int = field(default=8)   # Keep GritLM default
-    # This gives: 16 * 8 * 8_GPUs = 1024 global batch size (half of GritLM's 2048)
+    # defaults; the RDR-8B run sets these in run_multinode.sh
+    per_device_train_batch_size: int = field(default=16)
+    gradient_accumulation_steps: int = field(default=8)
     
     # WandB integration
     report_to: List[str] = field(default_factory=lambda: ["wandb"])
     
-    # CHECKPOINT CONFIGURATION: Flexible saving options
+    # checkpointing
     logging_steps: int = field(default=1)   # Log loss every step
     save_steps: int = field(default=50)     # Save checkpoints every 50 steps
     save_total_limit: int = field(default=2)  # Keep only 2 most recent checkpoints (save disk space)
     
-    # OPTIMIZER STATE CONTROL: Critical for scaling
-    save_optimizer_state: bool = field(default=True)  # Whether to save optimizer state (expensive!)
-    # When False: Only saves model weights (~6GB) - Perfect for short runs (<3 hours)
-    # When True: Saves full state (~50GB) - Needed for very long runs (>24 hours) where resuming is critical
+    # optimizer state in checkpoints (needed to resume exactly)
+    save_optimizer_state: bool = field(default=True)  # whether checkpoints include the optimizer state
     
-    # OPTIMIZER STATE RETENTION: Control how many optimizer states to keep
-    # Default (None): Keep only the latest optimizer state (most disk-efficient)
-    # Set to N: Keep optimizer states in the N most recent checkpoints
+    # how many of the newest checkpoints keep their optimizer state (None: only the newest)
     optimizer_state_save_limit: Optional[int] = field(default=None)
     
-    # OPTIMIZER STATE FREQUENCY: Save optimizer state every N checkpoints
-    # Default (None): Save optimizer state with every checkpoint
-    # Set to N: Only save optimizer state every Nth checkpoint (e.g., 2 = every other checkpoint)
+    # save the optimizer state with every N-th checkpoint (None: with every checkpoint)
     optimizer_state_save_frequency: Optional[int] = field(default=None)
     
-    # EMERGENCY CHECKPOINT PROTECTION: For scheduler interruption protection
-    # When set: Checkpoints saved at steps NOT divisible by this value are "emergency" checkpoints
-    # Emergency checkpoints: Only keep 1 (deleted when next save happens)
-    # Persistent checkpoints (step % persistent_checkpoint_steps == 0): Kept according to save_total_limit
-    # 
-    # Example: save_steps=10, persistent_checkpoint_steps=50
-    #   - Step 10, 20, 30, 40: emergency (only keep latest)
-    #   - Step 50, 100, 150: persistent (kept according to save_total_limit)
-    # 
-    # Default (None): All checkpoints are persistent (current behavior)
+    # checkpoints at steps divisible by this value are persistent (kept up to save_total_limit);
+    # of the others only the newest is kept. None: every checkpoint is persistent.
     persistent_checkpoint_steps: Optional[int] = field(default=None)
     
-    # RESUME TRAINING OPTIONS (use ONE of these):
-    # Option 1: Manual resume - specify exact checkpoint folder path
+    # resuming: give either checkpoint_folder or continue_from
+    # checkpoint_folder: one checkpoint directory
     checkpoint_folder: Optional[str] = field(default=None)  # e.g., "/path/to/model/checkpoint-1500"
     
-    # Option 2: Auto-resume - provide model folder, automatically finds latest checkpoint with optimizer state
-    # This is useful when training crashes and you want to resume from the last saved state
+    # continue_from: the run's output folder; resumes from its newest checkpoint with optimizer state
     continue_from: Optional[str] = field(default=None)  # e.g., "/path/to/model" (will find checkpoint-XXXX automatically)
     
-    # CRITICAL: Force single-threaded data loading to avoid multiprocessing issues
+    # data loading in the main process
     dataloader_num_workers: int = field(default=0)
 
 @dataclass
@@ -233,7 +183,7 @@ class DistributedContrastiveLoss:
             q_reps = self._dist_gather_tensor(q_reps)
             p_reps = self._dist_gather_tensor(p_reps)
             
-        # EXACT GritLM calculation (unchanged from reference)
+        # as in GritLM
         scores = self.compute_similarity(q_reps, p_reps) / self.temperature
         scores = scores.view(q_reps.size(0), -1)
 
@@ -258,7 +208,7 @@ class DistributedContrastiveLoss:
         return torch.matmul(q_reps, p_reps.transpose(-2, -1))
 
 class Qwen3EmbeddingModel(torch.nn.Module):
-    """Qwen3 model for embedding with contrastive learning - GritLM style"""
+    """Qwen3 embedding model with a contrastive loss"""
     
     def __init__(
         self,
@@ -276,7 +226,7 @@ class Qwen3EmbeddingModel(torch.nn.Module):
     ):
         super().__init__()
         
-        # Load model directly (like GritLM)
+        # load the model
         self.model = AutoModel.from_pretrained(
             model_name_or_path,
             trust_remote_code=True,
@@ -300,7 +250,7 @@ class Qwen3EmbeddingModel(torch.nn.Module):
         logger.info(f"Created Qwen3 embedding model: {self.model.dtype} dtype, {pooling_method} pool")
 
     def gradient_checkpointing_enable(self, *args, **kwargs):
-        """Enable gradient checkpointing for memory efficiency - EXACT GritLM pattern"""
+        """Enable gradient checkpointing for memory efficiency"""
         if hasattr(self.model, 'gradient_checkpointing_enable'):
             self.model.gradient_checkpointing_enable(*args, **kwargs)
             logger.info("✅ Gradient checkpointing enabled on underlying model")
@@ -318,7 +268,7 @@ class Qwen3EmbeddingModel(torch.nn.Module):
             d = attention_mask.sum(dim=1, keepdim=True).float()
             embedding = s / d
         elif self.pooling_method == 'lasttoken':
-            # Official Qwen3 last token pooling (exactly as provided by user)
+            # last-token pooling as in the Qwen3-Embedding reference implementation
             left_padding = (attention_mask[:, -1].sum() == attention_mask.shape[0])
             if left_padding:
                 return last_hidden_states[:, -1]
@@ -333,7 +283,7 @@ class Qwen3EmbeddingModel(torch.nn.Module):
 
     def encode(self, features=None, input_ids=None, attention_mask=None):
         """
-        Encode input to embeddings - GritLM style
+        Encode input to embeddings.
         
         Can be called in two ways:
         1. encode(features) - for training (GradCache)
@@ -350,12 +300,11 @@ class Qwen3EmbeddingModel(torch.nn.Module):
             input_ids = features['input_ids']
             attention_mask = features['attention_mask']
         else:
-            # Legacy support for direct parameters - create basic attention mask
+            # direct input_ids: build a default attention mask
             input_ids = features
             attention_mask = torch.ones_like(input_ids)
         
         # Forward pass through model with proper mixed precision handling
-        # CRITICAL: Handle bfloat16 mixed precision for FSDP compatibility
         try:
             # Try with autocast first for mixed precision models
             with torch.autocast(device_type='cuda', dtype=torch.bfloat16, enabled=True):
@@ -389,14 +338,14 @@ class Qwen3EmbeddingModel(torch.nn.Module):
 
     def forward(
         self,
-        query=None,  # GritLM format: dict with input_ids, attention_mask
-        passage=None,  # GritLM format: dict with input_ids, attention_mask
+        query=None,  # dict with input_ids, attention_mask
+        passage=None,  # dict with input_ids, attention_mask
         q_reps=None,
         p_reps=None,
         **kwargs  # Catch any additional arguments
     ):
         """
-        Forward pass for training - EXACT GritLM compatible pattern
+        Forward pass for training.
         
         GradCache calls this method in different ways:
         1. model(query_batch) - encode queries only
@@ -404,7 +353,7 @@ class Qwen3EmbeddingModel(torch.nn.Module):
         3. model(query=query_batch, passage=passage_batch) - full forward for loss
         """
         
-        # EXACT GritLM pattern: handle individual encoding calls from GradCache
+        # GradCache encodes queries and passages in separate calls
         if (q_reps is None) and (query is not None):
             q_reps = self.encode(query)
 
@@ -416,7 +365,7 @@ class Qwen3EmbeddingModel(torch.nn.Module):
         if (q_reps is not None) and (p_reps is not None):
             loss_emb = self.emb_loss_fn(q_reps, p_reps)
         
-        # Return GritLM-compatible output
+        # return the loss and the representations
         return Qwen3TrainOutput(
             q_reps=q_reps,
             p_reps=p_reps,
@@ -425,13 +374,8 @@ class Qwen3EmbeddingModel(torch.nn.Module):
 
 class PreTokenizedDataset(Dataset):
     """
-    Dataset for PRE-TOKENIZED training data created by preprocess_training_data.py.
-    
-    This provides instant loading (seconds) instead of 15+ minute processing.
-    The data is already tokenized and stored in HuggingFace Dataset format (Arrow files).
-    
-    CRITICAL: The preprocessing script uses EXACTLY the same logic as ReasonIRDataset
-    to ensure identical data order when resuming from checkpoints.
+    Pre-tokenized copy of the training set (Arrow), an alternative to tokenizing on the fly.
+    It must keep the row order of ReasonIRDataset, so that a resumed run sees the same batches.
     """
     
     def __init__(self, preprocessed_path: str, args: DataArguments, seed: int = 42):
@@ -546,15 +490,12 @@ class PreTokenizedDataset(Dataset):
 
 class ReasonIRDataset(Dataset):
     """
-    Dataset for training data - GritLM structure with dataset source tracking.
+    The training set (RRW), with the source of every example.
     
     Expected format (unified):
         Query, Query_Instruction, Document, Document_Instruction,
         Hard_Negative_1, Hard_Negative_1_Instruction,
         Hard_Negative_2, Hard_Negative_2_Instruction, Source
-    
-    NOTE: For faster loading when resuming from checkpoints, use PreTokenizedDataset
-    with data preprocessed by preprocess_training_data.py
     """
     
     def __init__(self, data_path: str, tokenizer, args: DataArguments, seed: int = 42):
@@ -596,13 +537,8 @@ class ReasonIRDataset(Dataset):
             raise ValueError(f"Dataset must have columns: {required_cols}. Found: {self.data.column_names}")
         logger.info("📋 Unified format detected (Query, Document, Hard_Negative_1, Hard_Negative_2)")
         
-        # LAZY (2026-07-20): do NOT materialize all examples as a Python list.
-        # That built the full formatted-text list in EVERY process (8x/node) ->
-        # host-RAM SIGKILL at 4.4M rows (2M fit, 4.4M didn't). self.data stays
-        # memory-mapped (shared, cheap); we store only the VALID row indices +
-        # per-example source (ints / interned short strings, tiny). __getitem__
-        # renders one row on the fly (cheap string ops; tokenization is already
-        # on-the-fly in the collator). Global sampler / random batching unchanged.
+        # the dataset stays memory-mapped; only the indices of valid rows and their sources are kept,
+        # and __getitem__ renders a row on demand
         self.valid_indices: List[int] = []
         self.example_sources: List[str] = []  # Source per valid example (aligned)
         self.dataset_source_counts = {}
@@ -623,7 +559,7 @@ class ReasonIRDataset(Dataset):
         return text
     
     def _process_data(self):
-        """LAZY index pass: record valid row indices + sources only (no text list)."""
+        """Record the indices of valid rows and their sources (no text is materialized)."""
         train_group_size = self.args.train_group_size
         total = len(self.data)
         need2 = train_group_size >= 3
@@ -632,7 +568,7 @@ class ReasonIRDataset(Dataset):
 
         chunk_size = 100000
         successful = 0
-        src_intern = {}   # intern source strings -> tiny memory
+        src_intern = {}  # intern the source names
 
         for chunk_start in range(0, total, chunk_size):
             chunk_end = min(chunk_start + chunk_size, total)
@@ -665,7 +601,7 @@ class ReasonIRDataset(Dataset):
         logger.info(f"📋 Dataset fingerprint: {hashlib.md5(fp.encode()).hexdigest()[:16]} (compare when resuming)")
 
     def _render(self, global_idx):
-        """Format ONE raw row into GritLM tuple (query, [passages], None) on demand."""
+        """Format one raw row into a (query, [passages], None) tuple on demand."""
         item = self.data[int(global_idx)]
         fmt = self._format_with_instruction
         q_text = (item.get("Query") or "").strip()
@@ -710,13 +646,13 @@ class ReasonIRDataset(Dataset):
         return len(self.valid_indices)
 
     def __getitem__(self, idx):
-        """Return EXACT GritLM format (query, passages_list, generative), rendered lazily."""
+        """Return (query, passages, None), rendered on demand."""
         if idx >= len(self.valid_indices):
             raise IndexError(f"Index {idx} out of range for dataset of size {len(self.valid_indices)}")
         return self._render(self.valid_indices[idx])  # rendered on the fly from memory-mapped self.data
 
 class Qwen3DataCollator:
-    """Data collator matching EXACT GritLM CustomCollator logic for Qwen3"""
+    """Tokenizing collator for Qwen3 (as GritLM's CustomCollator)"""
     
     def __init__(self, tokenizer, query_max_len=512, passage_max_len=512):
         self.tokenizer = tokenizer
@@ -847,7 +783,7 @@ class PreTokenizedCollator:
 
 class HarmonizedRandomSampler(torch.utils.data.Sampler):
     """
-    GRITLM-like sampler for homogeneous batching.
+    Sampler for source-homogeneous batches (as in GritLM).
     
     How it works:
     1. Groups all sample indices by their dataset source (from dataset.example_sources)
@@ -953,7 +889,7 @@ class HarmonizedRandomSampler(torch.utils.data.Sampler):
         order = torch.randperm(len(all_batches), generator=self.generator).tolist()
         merged = torch.cat([all_batches[i] for i in order]).tolist()
 
-        # One-time debug: report majority composition to resolve conflicting logs
+        # log the share of source-homogeneous batches once
         try:
             first_global = merged[: self.total_batch_size]
             if len(first_global) > 0:
@@ -1016,7 +952,7 @@ class Qwen3WandBCallback(TrainerCallback):
     
     def on_step_end(self, args, state, control, model=None, logs=None, **kwargs):
         """Called at the end of each training step"""
-        # Log step completion for debugging
+        # log the step
         if state.global_step % 100 == 0:
             logger.info(f"✅ Completed step {state.global_step}")
         return control
@@ -1112,14 +1048,11 @@ class OptimizerStatePruningCallback(TrainerCallback):
 
 class EmergencyCheckpointCallback(TrainerCallback):
     """
-    Manages emergency vs persistent checkpoints for scheduler interruption protection.
+    Keeps frequent checkpoints for preemption without keeping all of them.
     
     When enabled:
     - Emergency checkpoints (step NOT divisible by persistent_steps): Only keep 1
     - Persistent checkpoints (step divisible by persistent_steps): Keep according to save_total_limit
-    
-    This allows frequent saving (e.g., every 10 steps) for protection against scheduler kills,
-    while maintaining the long-term checkpoint strategy (e.g., every 50 steps).
     
     Example with save_steps=10, persistent_checkpoint_steps=50:
         Step 10: save → emergency, keep
@@ -1167,11 +1100,8 @@ class EmergencyCheckpointCallback(TrainerCallback):
             # Sort by step number
             ckpt_dirs.sort(key=self._get_step_from_dir)
 
-            # 2026-07-21 DISK FIX: strip the redundant 30GB model.safetensors from
-            # every checkpoint EXCEPT the newest. Resume loads pytorch_model_fsdp.bin
-            # + optimizer.bin via accelerator.load_state (see _inner_training_loop) —
-            # NOT safetensors — so removing it is safe; the newest keeps it as a
-            # belt-and-braces fallback. Roughly halves the model footprint per ckpt.
+            # only the newest checkpoint keeps model.safetensors; resuming loads
+            # pytorch_model_fsdp.bin and optimizer.bin through accelerator.load_state
             for _d in ckpt_dirs[:-1]:
                 _st = os.path.join(output_dir, _d, "model.safetensors")
                 if os.path.exists(_st):
@@ -1235,18 +1165,17 @@ class EmergencyCheckpointCallback(TrainerCallback):
 
 
 class Qwen3GradCacheTrainer(Trainer):
-    """Custom trainer with EXACT GritLM patterns for FSDP + GradCache - adapted for Qwen3"""
+    """Trainer with GradCache and FSDP for Qwen3 embeddings (adapted from GritLM's GradCache trainer)"""
     
     def __init__(self, gc_chunk_size=8, **kwargs):
-        # Set custom attributes BEFORE calling super().__init__ (like GritLM)
+        # set before super().__init__()
         self.gc_chunk_size = gc_chunk_size
         self.emb_loss_fn = None  # Will be set from model
         
         # Call parent __init__
         super().__init__(**kwargs)
         
-        # SIMPLE NUCLEAR FIX: Initialize stateful_callbacks right after parent init
-        # This prevents ALL callback-related KeyErrors during checkpoint saving
+        # initialize stateful_callbacks so that saving a checkpoint finds every callback state
         if not hasattr(self.state, 'stateful_callbacks'):
             self.state.stateful_callbacks = {}
         
@@ -1273,8 +1202,8 @@ class Qwen3GradCacheTrainer(Trainer):
         logger.info(f"🚀 Qwen3 GradCache Trainer initialized like GritLM, chunk size: {gc_chunk_size}")
     
     def _get_train_sampler(self):
-        """Close to GRITLM: inject CustomRandomSampler when harmonized batching is enabled.
-        Otherwise fall back to Trainer default (which is RandomSampler when shuffle is True).
+        """Use HarmonizedRandomSampler when source-homogeneous batching is enabled; otherwise the Trainer
+        default (RandomSampler when shuffling).
         """
         if not hasattr(self.train_dataset, "__len__") or len(self.train_dataset) == 0:
             return None
@@ -1288,7 +1217,7 @@ class Qwen3GradCacheTrainer(Trainer):
             harmonized_enabled = getattr(self.train_dataset.args, "use_harmonized_batching", False)
         harmonized_enabled = bool(harmonized_enabled)
 
-        # Harmonized batching path (GRITLM-like)
+        # source-homogeneous batching
         if harmonized_enabled:
             if hasattr(self.train_dataset, "example_sources"):
                 # Compute GLOBAL batch size so that after sharding each rank sees per_device * GAS
@@ -1348,7 +1277,7 @@ class Qwen3GradCacheTrainer(Trainer):
         sampler = self._get_train_sampler()
         sampler_name = sampler.__class__.__name__ if sampler is not None else 'default'
         logger.info(f"🧩 Building DataLoader with per_device_batch={self.args.per_device_train_batch_size} and sampler={sampler_name}")
-        # Record sampler identity for later audit inside the training loop
+        # record the sampler for the log line in the training loop
         self._selected_sampler_id = id(sampler) if sampler is not None else None
         self._selected_sampler_name = sampler_name
         return torch.utils.data.DataLoader(
@@ -1362,15 +1291,13 @@ class Qwen3GradCacheTrainer(Trainer):
             persistent_workers=False,
         )
     
-    # REMOVED: Complex method overrides that caused signature issues
-    # The simple fix in __init__ handles all callback state initialization
 
     def create_accelerator_and_postprocess(self):
-        """EXACT copy of GritLM's accelerator setup - critical for FSDP + GradCache compatibility"""
+        """Accelerator setup as in GritLM (needed for FSDP with GradCache)"""
         from datetime import timedelta
         from accelerate.utils import InitProcessGroupKwargs
 
-        # Below requires setting NCCL_ASYNC_ERROR_HANDLING=1 (like GritLM)
+        # needs NCCL_ASYNC_ERROR_HANDLING=1 (set at the top of this file)
         kwargs = InitProcessGroupKwargs(timeout=timedelta(seconds=36000))  # 10 hours
         grad_acc_kwargs = {"num_steps": self.args.gradient_accumulation_steps}
         grad_acc_kwargs["sync_with_dataloader"] = False
@@ -1378,8 +1305,7 @@ class Qwen3GradCacheTrainer(Trainer):
         from accelerate.utils import GradientAccumulationPlugin
         gradient_accumulation_plugin = GradientAccumulationPlugin(**grad_acc_kwargs)
 
-        # create accelerator object (EXACT GritLM pattern)
-        # CRITICAL: This works WITH accelerate launch config, not instead of it
+        # create the accelerator (as in GritLM)
         from accelerate import Accelerator
         # Use default Accelerator signature compatible with installed version
         self.accelerator = Accelerator(
@@ -1393,7 +1319,7 @@ class Qwen3GradCacheTrainer(Trainer):
         self.is_deepspeed_enabled = getattr(self.accelerator.state, "deepspeed_plugin", None) is not None
         self.is_fsdp_enabled = getattr(self.accelerator.state, "fsdp_plugin", None) is not None
 
-        # post accelerator creation setup (EXACT GritLM)
+        # post accelerator creation setup
         if self.is_fsdp_enabled:
             fsdp_plugin = self.accelerator.state.fsdp_plugin
             # Use settings from accelerate config, but allow override from training args
@@ -1429,8 +1355,8 @@ class Qwen3GradCacheTrainer(Trainer):
         self, batch_size=None, args=None, resume_from_checkpoint=None, trial=None, ignore_keys_for_eval=None
     ):
         """
-        EXACT GritLM training loop adapted for Qwen3 embedding model
-        This is where the magic happens - GradCache setup AFTER model wrapping
+        Training loop of GritLM's GradCache trainer, adapted for Qwen3 embeddings.
+        GradCache is set up after the model is wrapped.
         """
         import math
         import sys
@@ -1439,7 +1365,7 @@ class Qwen3GradCacheTrainer(Trainer):
         from transformers.trainer_pt_utils import get_model_param_count
         from transformers.trainer_callback import TrainerState
         
-        # Basic setup (like GritLM)
+        # basic setup
         self.accelerator.free_memory()
         self._train_batch_size = batch_size
         if self.args.auto_find_batch_size:
@@ -1451,7 +1377,7 @@ class Qwen3GradCacheTrainer(Trainer):
         sampler = getattr(train_dataloader, "sampler", None)
         if self.is_world_process_zero():
             logger.info(f"Sampler: {sampler.__class__.__name__} | shuffle={getattr(sampler, 'shuffle', None)}")
-        # One-time sampler audit to prove the dataloader uses our selected sampler
+        # log the sampler once
         if self.is_world_process_zero() and not hasattr(self, "_sampler_audit_logged"):
             used_id = id(sampler) if sampler is not None else None
             selected_id = getattr(self, "_selected_sampler_id", None)
@@ -1464,8 +1390,8 @@ class Qwen3GradCacheTrainer(Trainer):
             )
             self._sampler_audit_logged = True
 
-        # Setting up training control variables (like GritLM)
-        # IMPORTANT: num_update_steps_per_epoch should be based on len(dataloader).
+        # training control variables
+        # num_update_steps_per_epoch is based on len(dataloader);
         # total_train_batch_size here is informational (for logging consistency with HF).
         total_train_batch_size = self._train_batch_size * args.gradient_accumulation_steps * args.world_size
 
@@ -1511,7 +1437,7 @@ class Qwen3GradCacheTrainer(Trainer):
         steps_trained_in_current_epoch = 0
         steps_trained_progress_bar = 0
         
-        # CRITICAL: Preserve stateful_callbacks
+        # preserve stateful_callbacks
         old_stateful_callbacks = getattr(self.state, 'stateful_callbacks', {}) if hasattr(self, 'state') else {}
         
         # Load trainer state from checkpoint BEFORE creating optimizer/scheduler
@@ -1569,7 +1495,7 @@ class Qwen3GradCacheTrainer(Trainer):
         
         logger.info(f"🔥 FIX: Preserved {len(self.state.stateful_callbacks)} callback states")
 
-        # Optimizer and scheduler creation (like GritLM)
+        # optimizer and scheduler
         delay_optimizer_creation = getattr(self, 'is_fsdp_xla_enabled', False) or self.is_fsdp_enabled
 
         if not delay_optimizer_creation:
@@ -1592,7 +1518,7 @@ class Qwen3GradCacheTrainer(Trainer):
             else:
                 self.state.save_steps = args.save_steps
 
-        # Activate gradient checkpointing if needed (like GritLM)
+        # gradient checkpointing
         if args.gradient_checkpointing:
             if args.gradient_checkpointing_kwargs is None:
                 gradient_checkpointing_kwargs = {}
@@ -1602,7 +1528,7 @@ class Qwen3GradCacheTrainer(Trainer):
             self.model.gradient_checkpointing_enable(gradient_checkpointing_kwargs=gradient_checkpointing_kwargs)
             logger.info("✅ Gradient checkpointing enabled (like GritLM)")
 
-        # Wrap model (CRITICAL: this is where FSDP wrapping happens)
+        # wrap the model (FSDP wrapping happens here)
         model = self._wrap_model(self.model_wrapped)
 
         # Handle optimizer creation after model wrapping
@@ -1708,7 +1634,7 @@ class Qwen3GradCacheTrainer(Trainer):
                         except:
                             pass
 
-        # CRITICAL: GradCache setup AFTER model wrapping (like GritLM)
+        # GradCache is set up after the model is wrapped
         logger.info("🚀 Setting up GradCache AFTER FSDP wrapping (GritLM)")
         
         # Get loss function from the original model (before wrapping)
@@ -1719,18 +1645,17 @@ class Qwen3GradCacheTrainer(Trainer):
             original_model = model.module if hasattr(model, 'module') else model
             self.emb_loss_fn = original_model.emb_loss_fn
         
-        # GradCache setup (like GritLM)
+        # GradCache
         dtype = None
         if self.args.bf16:
             dtype = torch.bfloat16
         elif self.args.fp16:
             dtype = torch.float16
         
-        # EXACT GritLM pattern with Qwen3 adaptations
         if dtype is not None:
             logger.info(f"🔧 GritLM-style GradCache with {dtype} dtype conversion")
             gc = GradCache(
-                models=[model, model, model],  # FSDP-wrapped model (like GritLM)             
+                models=[model, model, model],  # the FSDP-wrapped model
                 chunk_sizes=self.gc_chunk_size, 
                 loss_fn=self.emb_loss_fn,
                 # Qwen3 adaptation: handle both dict and direct tensor outputs
@@ -1739,14 +1664,14 @@ class Qwen3GradCacheTrainer(Trainer):
         else:
             logger.info("🔧 GritLM-style GradCache without dtype conversion")
             gc = GradCache(
-                models=[model, model, model],  # FSDP-wrapped model (like GritLM)             
+                models=[model, model, model],  # the FSDP-wrapped model
                 chunk_sizes=self.gc_chunk_size, 
                 loss_fn=self.emb_loss_fn,
                 # Qwen3 adaptation: handle both dict and direct tensor outputs
                 get_rep_fn=lambda x: x["q_reps"] if isinstance(x, dict) and "q_reps" in x else x,
             )
         
-        # EXACT GritLM model_call pattern
+        # model call for GradCache
         def model_call(self, model, model_input): 
             return model(model_input)
         gc.model_call = model_call.__get__(gc)
@@ -1755,7 +1680,7 @@ class Qwen3GradCacheTrainer(Trainer):
         
         logger.info("✅ GradCache setup completed like GritLM")
 
-        # Training info (like GritLM)
+        # training info
         if resume_from_checkpoint is not None and self.state.global_step > 0:
             logger.info("=" * 60)
             logger.info("***** RESUMING TRAINING FROM CHECKPOINT *****")
@@ -1837,35 +1762,34 @@ class Qwen3GradCacheTrainer(Trainer):
                     self.control = self.callback_handler.on_step_begin(args, self.state, self.control)
 
                 with self.accelerator.accumulate(model):
-                    # QWEN3 EMBEDDING TRAINING (adapted from GritLM embedding branch)
+                    # embedding training step (adapted from GritLM's embedding branch)
                     model.train()
                     inputs = self._prepare_inputs(inputs)
 
-                    # Debug first batch
+                    # log the input structure of the first batch
                     if self.state.global_step == 0:
                         logger.info(f"🔍 Input structure: {list(inputs.keys())}")
                         for key, value in inputs.items():
                             if isinstance(value, dict):
                                 logger.info(f"  {key}: {list(value.keys())} - shapes: {[v.shape for v in value.values() if hasattr(v, 'shape')]}")
 
-                    # Use GradCache for Qwen3 embedding (EXACT GritLM pattern)
+                    # GradCache step
                     try:
-                        # EXACT GritLM call pattern for embedding mode
                         loss_emb = gc(inputs["query"], inputs["passage"], no_sync_except_last=no_sync_except_last)
                         tr_loss_step = loss_emb
                         
-                        # Debug gradient flow
+                        # log the first loss
                         if self.state.global_step == 0:
                             logger.info(f"✅ GradCache: loss={loss_emb:.4f}, requires_grad={loss_emb.requires_grad}")
                             
                     except Exception as e:
                         logger.error(f"❌ GradCache failed: {e}")
-                        # Fallback to standard forward (for debugging)
+                        # fallback without GradCache: standard forward pass
                         outputs = model(query=inputs['query'], passage=inputs['passage'])
                         tr_loss_step = outputs.loss
                         logger.info(f"🔄 Fallback: loss={tr_loss_step:.4f}, requires_grad={tr_loss_step.requires_grad}")
 
-                # Loss validation and accumulation (like GritLM)
+                # loss check and accumulation
                 if (
                     args.logging_nan_inf_filter
                     and (torch.isnan(tr_loss_step) or torch.isinf(tr_loss_step))
@@ -1887,7 +1811,7 @@ class Qwen3GradCacheTrainer(Trainer):
                     if is_last_step_and_steps_less_than_grad_acc:
                         self.accelerator.gradient_state._set_sync_gradients(True)
 
-                    # Gradient clipping (like GritLM)
+                    # gradient clipping
                     grad_norm = None
                     if args.max_grad_norm is not None and args.max_grad_norm > 0:
                         # Capture gradient norm like transformers PR #27326
@@ -1962,7 +1886,7 @@ class Qwen3GradCacheTrainer(Trainer):
 
         logger.info("\n\nTraining completed with GritLM style! 🎉\n\n")
 
-        # Final metrics (like GritLM)
+        # final metrics
         self._total_loss_scalar += tr_loss.item()
         train_loss = self._total_loss_scalar / self.state.global_step
 
@@ -1982,7 +1906,7 @@ class Qwen3GradCacheTrainer(Trainer):
         return TrainOutput(self.state.global_step, train_loss, metrics)
 
 def args_to_dtype(args):
-    """Convert training arguments to torch dtype - exactly like GritLM"""
+    """Convert training arguments to a torch dtype (as in GritLM)"""
     if args.bf16: return torch.bfloat16
     if args.fp16: return torch.float16
     return torch.float32
@@ -2060,8 +1984,7 @@ def main():
             training_args.checkpoint_folder = found_checkpoint
             logger.info(f"✅ Will resume training from: {found_checkpoint}")
             
-            # CRITICAL: Force output_dir to match continue_from folder
-            # This ensures trainer knows it's continuing the same run
+            # continue in the same folder
             if hasattr(training_args, 'output_dir') and training_args.output_dir and training_args.output_dir != training_args.continue_from:
                 logger.warning(f"⚠️  Overriding provided output_dir to match continue_from folder")
                 logger.warning(f"    Provided: {training_args.output_dir}")
@@ -2080,15 +2003,11 @@ def main():
         training_args.output_dir = f"{HOME}/models/Qwen3-ReasonIR-4B-fsdp-gritlm-{timestamp}"
         logger.info(f"📁 Set output directory: {training_args.output_dir}")
     
-    # CRITICAL: Force dataloader_num_workers to 0 to prevent multiprocessing issues  
+    # data loading in the main process
     training_args.dataloader_num_workers = 0
     logger.info(f"🔧 FORCED dataloader_num_workers=0 to prevent multiprocessing KeyError issues")
     
-    # Initialize WandB with comprehensive configuration
-    # 2026-07-21: GLOBAL rank 0 only (was `local_rank in [-1,0]` => one wandb run
-    # per NODE = 4 runs on a 4-node job; only the global-rank-0 run ever received
-    # the loss, the other 3 were empty clutter). A single init is also REQUIRED for
-    # WANDB_RUN_ID resume, else all nodes collide on the same run id.
+    # Weights & Biases: one run, initialized on global rank 0 only
     if int(os.environ.get("RANK", "0")) == 0:  # global main process only
         # Create custom run name: base_model + dataset
         model_name = model_args.model_name_or_path.split("/")[-1]  # Extract model name
@@ -2219,12 +2138,12 @@ def main():
             else:
                 logger.warning(f"⚠️  trainer_state.json not found, starting fresh WandB curve")
     
-    # CRITICAL: Set BF16 environment variable for GritLM compatibility (matches GritLM pattern)
+    # BF16=1 in the environment for bf16 runs (as in GritLM)
     if training_args.bf16:
         os.environ["BF16"] = "1"
         logger.info("🔧 Set BF16=1 environment variable for GritLM-style dtype handling")
     
-    # Setup logging with DEBUG level for gradient troubleshooting
+    # logging: DEBUG on the main process
     logging.basicConfig(
         format="%(asctime)s - %(levelname)s - %(name)s - %(message)s",
         datefmt="%m/%d/%Y %H:%M:%S",
@@ -2236,7 +2155,7 @@ def main():
     logger.info(f"Model arguments: {model_args}")
     logger.info(f"Data arguments: {data_args}")
     
-    # EXACT GRITLM: Uses ONLY gradient_checkpointing (NOT FSDP activation checkpointing)
+    # activation checkpointing through gradient_checkpointing only (FSDP activation checkpointing stays off)
     if not training_args.gradient_checkpointing:
         logger.info("🔧 Enabling gradient checkpointing for memory efficiency (EXACT GritLM pattern)")
         training_args.gradient_checkpointing = True
@@ -2251,11 +2170,10 @@ def main():
     # Set seed
     set_seed(training_args.seed)
     
-    # CRITICAL: FSDP configuration comes from accelerate config file (training/config/accelerate_config_fsdp.yaml)
-    # No need to set programmatically - accelerate launch handles this
+    # FSDP is configured by Accelerate (environment variables, see run_multinode.sh)
     logger.info("✅ FSDP configuration will be loaded from accelerate config file")
     
-    # GradCache setup for Qwen3 (with FSDP) - match your original trainer behavior
+    # GradCache: per_device_train_batch_size is the chunk size
     gc_chunk_size = None
     if GRADCACHE_AVAILABLE and training_args.negatives_cross_device:
         # Use per_device as chunk size, collapse GAS to 1, and scale per_device for the dataloader.
@@ -2285,7 +2203,7 @@ def main():
         tokenizer.pad_token = tokenizer.eos_token
         logger.info(f'Set pad token to eos token: {tokenizer.pad_token}')
     
-    # Create model with memory-efficient settings (like GritLM)
+    # create the model
     model = Qwen3EmbeddingModel(
         model_name_or_path=model_args.model_name_or_path,
         pooling_method=model_args.pooling_method,
@@ -2299,13 +2217,13 @@ def main():
         device_map=None,  # Let FSDP handle device placement
     )
     
-    # CRITICAL: Aggressively cast ALL model parameters to bf16 for FSDP consistency
+    # cast all parameters and buffers to bf16 (FSDP needs one dtype)
     target_dtype = args_to_dtype(training_args)
     if target_dtype is not None:
         logger.info(f"🔧 Aggressively casting all model parameters to {target_dtype}")
         model = model.to(dtype=target_dtype)
         
-        # Double-check: manually cast any remaining fp32 parameters
+        # cast any remaining fp32 parameters
         for name, param in model.named_parameters():
             if param.dtype != target_dtype:
                 logger.warning(f"⚠️  Manually casting {name} from {param.dtype} to {target_dtype}")
@@ -2321,12 +2239,11 @@ def main():
     else:
         logger.warning("⚠️  No target dtype specified - using model default")
     
-    # CRITICAL: Ensure model parameters require gradients for FSDP + GradCache
-    # This is the core issue - model must require gradients before FSDP wrapping
+    # parameters must require gradients before FSDP wrapping
     for param in model.parameters():
         param.requires_grad_(True)
     
-    # Enable input require grads for embedding models (critical for GradCache)
+    # input gradients for GradCache
     if hasattr(model.model, 'enable_input_require_grads'):
         model.model.enable_input_require_grads()
     
@@ -2334,7 +2251,7 @@ def main():
     
     # Load dataset - choose between pre-tokenized (fast) or raw (slow but flexible)
     if data_args.preprocessed_data_path:
-        # ⚡ FAST PATH: Load pre-tokenized data (instant loading)
+        # ⚡ pre-tokenized data
         logger.info("=" * 60)
         logger.info("⚡ USING PRE-TOKENIZED DATA (instant loading)")
         logger.info("=" * 60)
@@ -2345,7 +2262,7 @@ def main():
         )
         logger.info(f"✅ Pre-tokenized dataset loaded: {len(train_dataset)} examples")
         
-        # Test dataset structure (debug first example)
+        # log the first example
         if len(train_dataset) > 0:
             sample = train_dataset[0]
             logger.info(f"🔍 Pre-tokenized sample structure: {type(sample)}")
@@ -2360,7 +2277,7 @@ def main():
         )
         logger.info("✅ Using PreTokenizedCollator (padding only, no tokenization)")
     else:
-        # 🐢 SLOW PATH: Load raw data and process (15+ minutes)
+        # 🐢 raw data, tokenized on the fly
         logger.info("=" * 60)
         logger.info("📂 Loading RAW dataset (will process and tokenize on-the-fly)")
         logger.info("⚠️  This takes 15+ minutes. Consider using --preprocessed_data_path")
@@ -2373,7 +2290,7 @@ def main():
         )
         logger.info(f"✅ Dataset loaded: {len(train_dataset)} examples")
         
-        # Test dataset structure (debug first example)
+        # log the first example
         if len(train_dataset) > 0:
             sample = train_dataset[0]
             logger.info(f"🔍 Dataset sample structure: {type(sample)}")
@@ -2381,7 +2298,7 @@ def main():
             logger.info(f"  Passages: {type(sample[1])} with {len(sample[1])} items")
             logger.info(f"  Generative: {sample[2]}")
         
-        # Data collator using EXACT GritLM structure (tokenizes on-the-fly)
+        # collator: tokenizes on the fly (as GritLM's CustomCollator)
         data_collator = Qwen3DataCollator(
             tokenizer=tokenizer,
             query_max_len=data_args.query_max_len,
@@ -2432,41 +2349,41 @@ def main():
         logger.info("  ✅ Pros: Fast saving, ~6GB per checkpoint, efficient storage")
         logger.info("  ⚠️  Cons: Resuming requires restarting optimizer state")
     
-    # Create trainer with GritLM-style GradCache configuration
+    # trainer with GradCache
     trainer = Qwen3GradCacheTrainer(
         model=model,
         args=training_args,
         train_dataset=train_dataset,
         data_collator=data_collator,
         processing_class=tokenizer,  # Use processing_class instead of tokenizer (HF v5.0 compatibility)
-        gc_chunk_size=gc_chunk_size,  # GradCache chunk size from GritLM calculation
+        gc_chunk_size=gc_chunk_size,  # GradCache chunk size
         callbacks=callbacks,
     )
     
-    # CRITICAL: Fix gradient flow after FSDP wrapping
+    # gradients after FSDP wrapping
     trainer.model.train()
     
-    # Re-enable gradients on FSDP-wrapped model (critical for GradCache)
+    # re-enable gradients on the wrapped model (GradCache)
     for param in trainer.model.parameters():
         param.requires_grad_(True)
     
-    # CRITICAL: Aggressively ensure FSDP-wrapped model has consistent dtypes
+    # one dtype on the wrapped model
     target_dtype = args_to_dtype(training_args)
     if target_dtype is not None:
         logger.info(f"🔧 Post-FSDP dtype verification and correction to {target_dtype}")
         
-        # Check and fix any dtype mismatches after FSDP wrapping
+        # cast parameters with another dtype
         fixed_params = 0
         buffer_fixes = 0
         
-        # Fix any remaining parameters
+        # parameters
         for name, param in trainer.model.named_parameters():
             if param.dtype != target_dtype:
                 logger.warning(f"🔥 Fixing param {name}: {param.dtype} → {target_dtype}")
                 param.data = param.data.to(dtype=target_dtype)
                 fixed_params += 1
         
-        # Fix any remaining buffers
+        # buffers
         for name, buffer in trainer.model.named_buffers():
             if buffer.dtype != target_dtype and buffer.dtype.is_floating_point:
                 logger.warning(f"🔥 Fixing buffer {name}: {buffer.dtype} → {target_dtype}")
@@ -2492,7 +2409,7 @@ def main():
     else:
         logger.info("✅ FSDP + GradCache gradient flow validated")
     
-    # COMPREHENSIVE TRAINING CONFIGURATION SUMMARY
+    # configuration summary
     logger.info("\n" + "="*80)
     logger.info("🚀 QWEN3 TRAINING CONFIGURATION SUMMARY (EXACT GRITLM PATTERNS)")
     logger.info("="*80)
@@ -2523,7 +2440,7 @@ def main():
         if os.path.exists(checkpoint_path):
             logger.info(f"✅ Checkpoint directory exists")
             
-            # List checkpoint contents for debugging
+            # log the checkpoint contents
             checkpoint_files = os.listdir(checkpoint_path)
             logger.info(f"📁 Checkpoint contains {len(checkpoint_files)} files/folders:")
             

@@ -2,9 +2,9 @@
 """Reproduce a table of the paper from a YAML configuration.
 
 One traversal is run per search configuration; every readout of that search reads the same saved
-traversal (as in the paper's Appendix F). Results are compared with the paper values in the config.
+traversal (as in the paper's Appendix E). Results are compared with the paper values in the config.
 
-    python reproduce/run.py --config reproduce/configs/table1_multihop.yaml \
+    python reproduce/run.py --config reproduce/configs/multihop_tree.yaml \
         --model UKPLab/RDR-8B --data-root data/ --out results/ [--shard 0 --num-shards 8] [--exact]
 
 Single-hop suites load from the Hugging Face Hub (``pip install recursive-dense-retrieval[eval]``);

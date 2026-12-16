@@ -1,14 +1,15 @@
 [build-system]
-requires = ["setuptools>=68", "wheel"]
+requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "recursive-dense-retrieval"
-version = "0.1.0"
+dynamic = ["version"]
 description = "Recursive Dense Retrieval (RDR): one instruction-conditioned encoder, recursive search (tree, beam, chain, breadth) and a global readout over all search states."
 readme = "README.md"
 requires-python = ">=3.10"
-license = { text = "Apache-2.0" }
+license = "Apache-2.0"
+license-files = ["LICENSE"]
 authors = [
   { name = "Justus-Jonas Erker" },
   { name = "Indraneil Paul" },
@@ -19,28 +20,41 @@ authors = [
 ]
 keywords = ["dense retrieval", "multi-hop retrieval", "sentence-transformers", "embeddings", "search"]
 classifiers = [
+  "Development Status :: 4 - Beta",
+  "Intended Audience :: Science/Research",
   "Programming Language :: Python :: 3",
-  "License :: OSI Approved :: Apache Software License",
+  "Programming Language :: Python :: 3.10",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
+  "Typing :: Typed",
   "Topic :: Scientific/Engineering :: Artificial Intelligence",
   "Topic :: Text Processing :: Indexing",
 ]
 dependencies = [
   "numpy>=1.22",
-  "torch>=2.1",
+  "torch>=2.3",              # torch < 2.3 is built against NumPy 1.x and fails with NumPy 2
   "sentence-transformers>=3.0,<7",  # 6.x checked: identical RDR-8B embeddings to 5.x (scripts/st_version_probe.py)
-  "transformers>=4.51",
+  "transformers>=4.51.1",    # Qwen3; 4.51.0 cannot load any model without accelerate
   "tqdm",
 ]
 
 [project.optional-dependencies]
 eval = ["datasets>=2.18", "pyyaml>=6"]
 faiss = ["faiss-cpu>=1.7"]
+mcp = ["mcp>=1.8"]   # skills/recursive-dense-retrieval/scripts/rdr_tools.py serve
 dev = ["pytest>=7", "ruff>=0.4", "pyyaml>=6"]
 
 [project.urls]
 Homepage = "https://ukplab.github.io/RecursiveDenseRetrieval/"
+Documentation = "https://ukplab.github.io/RecursiveDenseRetrieval/docs/"
+Paper = "https://arxiv.org/abs/2612.18472"
+Issues = "https://github.com/UKPLab/RecursiveDenseRetrieval/issues"
 Repository = "https://github.com/UKPLab/RecursiveDenseRetrieval"
 Model = "https://huggingface.co/UKPLab/RDR-8B"
+
+[tool.setuptools.dynamic]
+version = { attr = "rdr.__version__" }
 
 [tool.setuptools.packages.find]
 where = ["src"]
@@ -54,9 +68,8 @@ testpaths = ["tests"]
 [tool.ruff]
 line-length = 110
 target-version = "py310"
-# training/ and evaluation/ hold the original training and evaluation harness (not part of the package);
-# reproduce/parity/ and legacy/ are local, gitignored folders.
-extend-exclude = ["training", "evaluation", "reproduce/parity", "legacy"]
+# training/ holds the original training code (not part of the package)
+extend-exclude = ["training"]
 
 [tool.ruff.lint]
 # Fixed rule set: newer ruff releases enable more rules by default, and CI installs the latest ruff.

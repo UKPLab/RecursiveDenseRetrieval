@@ -1,5 +1,5 @@
 # Accelerate config for FSDP multi-node training
-# 2 nodes x 8 GPUs = 16 total processes
+# 4 nodes x 8 GPUs = 32 processes
 # NOTE: When using determined.launch.torch_distributed, some of these values 
 # will be overridden by Determined's launcher. This config serves as defaults.
 
@@ -25,7 +25,7 @@ fsdp_config:
 machine_rank: 0
 main_training_function: main
 mixed_precision: bf16
-num_machines: 4  # 4 nodes (2026-07-19: 32 GPUs)
+num_machines: 4  # 4 nodes
 num_processes: 32  # 8 GPUs per node x 4 nodes (overridden by Determined launcher)
 rdzv_backend: c10d  # Use c10d for multi-node rendezvous
 same_network: true

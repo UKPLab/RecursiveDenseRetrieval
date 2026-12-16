@@ -138,6 +138,9 @@ pip install git+https://github.com/UKPLab/RecursiveDenseRetrieval
 # with the benchmark loaders used in reproduce/ (datasets, pyyaml)
 pip install "recursive-dense-retrieval[eval] @ git+https://github.com/UKPLab/RecursiveDenseRetrieval"
 
+# with the MCP server of the agent skill
+pip install "recursive-dense-retrieval[mcp] @ git+https://github.com/UKPLab/RecursiveDenseRetrieval"
+
 # from a clone, editable
 git clone https://github.com/UKPLab/RecursiveDenseRetrieval
 cd RecursiveDenseRetrieval && pip install -e ".[eval,dev]"
@@ -148,12 +151,14 @@ import rdr
 print(rdr.__version__)
 ```
 
+The distribution is `recursive-dense-retrieval`; the import name is `rdr`. Do not run `pip install rdr`: that is an unrelated PyPI project which also installs a module named `rdr` and overwrites this package.
+
 ## Requirements
 
-- Python ≥ 3.9, PyTorch ≥ 2.1, sentence-transformers 3.x–5.x, transformers ≥ 4.51.
+- Python ≥ 3.10, PyTorch ≥ 2.3, sentence-transformers 3.x–6.x, transformers ≥ 4.51.1.
 - **The model.** [UKPLab/RDR-8B](https://huggingface.co/UKPLab/RDR-8B) is fine-tuned from Qwen3-Embedding-8B and loads as a sentence-transformers model (last-token pooling, normalized, 4096 dimensions). Its bf16 weights need about 16 GB of GPU memory.
 - **The index.** Documents are encoded once. The exact search keeps the vectors in fp16 on the index device: 1M documents take 8.2 GB. A second GPU for the index keeps the encoder's GPU free ([Devices & batching](https://ukplab.github.io/RecursiveDenseRetrieval/docs/execution.md)).
-- **CPU.** Everything runs on CPU in fp32, which is practical for small models and tests, and slow for an 8B encoder.
+- **CPU.** Everything runs on CPU, which is practical for small models and tests, and slow for an 8B encoder. Weights load in bf16 on every device by default (RDR-8B: about 16 GB of RAM); pass `torch_dtype="float32"` for fp32 (about 32 GB).
 
 ## What RDR does not need
 
@@ -188,13 +193,13 @@ index = retriever.build_index(corpus)                # every document is encoded
 index.save("rdr_index")                              # vectors, ids and texts
 index = DenseIndex.load("rdr_index", device=retriever.index_device)  # later: no encoding
 
-queries = ["Which river flows through the birthplace of the author of Harbor Lights?"]
-hits = retriever.search(queries, index, top_k=3)     # one list of hits per query
-for hit in hits[0]:
-    print(hit["corpus_id"], round(hit["score"], 4))
+query = "Which river flows through the birthplace of the author of Harbor Lights?"
+hits = retriever.search(query, index, top_k=3)       # ranked hits for this query
+for hit in hits:
+    print(hit["corpus_id"], round(hit["score"], 4), index.text(hit["index"]))
 ```
 
-`search` returns one list of hits per query, as sentence-transformers' `semantic_search` does: `{"corpus_id", "score", "index"}`. The root state encodes the question with the multi-hop root instruction. Each child appends one retrieved document as text, so the encoder sees the author's name before it looks for the birthplace. The global readout then ranks every candidate that any state scored, not only the documents on the selected paths.
+`search` returns the hits ranked by score, in the format of sentence-transformers' `semantic_search`. Each hit is a dictionary such as `{"corpus_id": "d3", "score": …, "index": 2}`: the document's id from your corpus, its readout score, and its row in the index, whose text `index.text(hit["index"])` returns. A list of queries returns one such list per query. The root state encodes the question with the multi-hop root instruction. Each child appends one retrieved document as text, so the encoder sees the author's name before it looks for the birthplace. The global readout then ranks every candidate that any state scored, not only the documents on the selected paths.
 
 `index.save` writes the document vectors, ids and texts to a directory, and `DenseIndex.load` reads them back, so a corpus is encoded once. `build_index(corpus, cache_dir="rdr_index")` does both in one call: it encodes and saves the first time and loads on every later run.
 
@@ -205,11 +210,11 @@ A search strategy decides which states form; the readout decides how their score
 ```python
 from rdr import ChainSearch, BeamSearch, BreadthSearch, ProbabilityChain
 
-retriever.search(queries, index, search=ChainSearch(depth=4))     # 4 states, global readout
-retriever.search(queries, index, search=BreadthSearch(width=8))   # RDR(2, 8)
-retriever.search(queries, index, search=BeamSearch(width=5))      # beam, global readout
-retriever.search(queries, index, search=BeamSearch(width=5),
-                 readout=ProbabilityChain())                      # BeamDR's own output
+retriever.search(query, index, search=ChainSearch(depth=4))     # 4 states, global readout
+retriever.search(query, index, search=BreadthSearch(width=8))   # RDR(2, 8)
+retriever.search(query, index, search=BeamSearch(width=5))      # beam, global readout
+retriever.search(query, index, search=BeamSearch(width=5),
+                 readout=ProbabilityChain())                    # BeamDR's own output
 ```
 
 ## Single-hop retrieval
@@ -232,13 +237,13 @@ corpus = {
 }
 index = retriever.build_index(corpus)
 
-queries = ["A lack of vitamin C weakens connective tissue."]
+query = "A lack of vitamin C weakens connective tissue."
 hits = retriever.search(
-    queries, index, top_k=3,
+    query, index, top_k=3,
     instruction=instructions.root_for("nanobeir", "NanoSciFact"),  # benchmark root instruction
 )
-for hit in hits[0]:
-    print(hit["corpus_id"], round(hit["score"], 4))
+for hit in hits:
+    print(hit["corpus_id"], round(hit["score"], 4), index.text(hit["index"]))
 ```
 
 ## Search once, read out many times
@@ -246,7 +251,7 @@ for hit in hits[0]:
 ```python
 from rdr import GlobalReadout, PathProduct, RRF
 
-traversals = retriever.traverse(queries, index)              # search once: all states
+traversals = retriever.traverse([query], index)              # search once: all states
 for readout in [GlobalReadout(), PathProduct(), RRF()]:
     ranking = retriever.read(traversals, index, readout)[0]  # no further encoding
     print(type(readout).__name__, [index.ids[i] for i in ranking.top(3).ids])
@@ -270,7 +275,7 @@ While one query batch is encoded on the first GPU, another is searched on the se
 - [Search × readout](https://ukplab.github.io/RecursiveDenseRetrieval/docs/concepts/search-and-readout.md): how dense, feedback, chain, beam and tree retrieval are instances of one operator.
 - [Configurator](https://ukplab.github.io/RecursiveDenseRetrieval/docs/combinations.md): every combination with the paper's numbers.
 
-The snippets run as shown once `queries` is a list of strings; the corpus above is for illustration.
+The snippets run as shown; the corpus above is for illustration.
 
 ---
 
@@ -865,7 +870,7 @@ The same four chain states give very different rankings depending on the readout
 
 Four chained encodings reach 80.72 Recall@5 on MuSiQue at 0.15 s per question (Table 18). On single-hop suites the chain with the global readout reaches 57.95 mean nDCG@10, against 54.31 for its terminal state and 57.57 for DC-PRF's interpolation (Tables 3b, 24, 27).
 
-Branching adds significant Recall@5 over the aggregated chain on BrowseComp+ (+2.14) and FRAMES (+3.32), but not on MuSiQue or FanOutQA (Appendix H). Readouts for chains are on [Realized paths](https://ukplab.github.io/RecursiveDenseRetrieval/docs/readout/realized.md) and [Interpolation & Assembly](https://ukplab.github.io/RecursiveDenseRetrieval/docs/readout/model-based.md).
+Branching adds significant Recall@5 over the aggregated chain on BrowseComp+ (+2.14) and FRAMES (+3.32), but not on MuSiQue or FanOutQA (Appendix G). Readouts for chains are on [Realized paths](https://ukplab.github.io/RecursiveDenseRetrieval/docs/readout/realized.md) and [Interpolation & Assembly](https://ukplab.github.io/RecursiveDenseRetrieval/docs/readout/model-based.md).
 
 ## Reference
 
@@ -2103,7 +2108,7 @@ ndcg_at_k(ranked, qrels={"d3": 1, "d9": 2}, k=10, graded=True)
 alpha_ndcg_at_k(ranked, aspects={"d3": ["a1"], "d9": ["a1", "a2"]}, k=10, alpha=0.5)
 ```
 
-- [recall_at_k](https://ukplab.github.io/RecursiveDenseRetrieval/docs/api/evaluation.md#api-recall_at_k) counts *gold groups*: a group is found when any of its members is in the top-k. MuSiQue and BrowseComp+ have one passage per group; FanOutQA and FRAMES group all passages of a source page.
+- [recall_at_k](https://ukplab.github.io/RecursiveDenseRetrieval/docs/api/evaluation.md#api-recall_at_k) counts *relevance groups*: a group is found when any of its members is in the top-k. MuSiQue (supporting paragraphs) and BrowseComp+ have one passage per group; FanOutQA and FRAMES group all passages of a source page. BrowseComp+ uses its *evidence* qrels (`qrel_evidence`, 6.10 per query), as its official evaluator does, not the smaller gold set (`qrel_golds`, 2.90 per query, a subset of evidence). Evidence is the harder setting, so compare BrowseComp+ numbers only with evidence-qrel results.
 - [ndcg_at_k](https://ukplab.github.io/RecursiveDenseRetrieval/docs/api/evaluation.md#api-ndcg_at_k) uses binary gains for every `rel > 0`, as the paper's single-hop evaluation does; `graded=True` gives the pytrec_eval-style graded variant.
 - [alpha_ndcg_at_k](https://ukplab.github.io/RecursiveDenseRetrieval/docs/api/evaluation.md#api-alpha_ndcg_at_k) rewards covering new aspects (BRIGHT-Pro); the ideal ranking is the greedy approximation.
 - [macro](https://ukplab.github.io/RecursiveDenseRetrieval/docs/api/evaluation.md#api-macro) averages per-group means: tasks for NanoBEIR and BRIGHT, the 35 query groups for ToolRet, the ten datasets for CoIR.
@@ -2136,7 +2141,7 @@ The paper encodes the single-hop corpora with up to 8192 tokens per document and
 
 # Reproducing the paper
 
-> `reproduce/` holds one configuration per group of tables. The runner performs one traversal per search and reads it with every readout of those tables, so readouts are compared on identical states (Appendix F). The aggregator prints each value next to the paper's.
+> `reproduce/` holds one configuration per group of tables. The runner performs one traversal per search and reads it with every readout of those tables, so readouts are compared on identical states (Appendix E). The aggregator prints each value next to the paper's.
 
 Web page (interactive, with animations): https://ukplab.github.io/RecursiveDenseRetrieval/docs/reproduce/
 All docs as Markdown: https://ukplab.github.io/RecursiveDenseRetrieval/llms.txt
@@ -2162,7 +2167,7 @@ python reproduce/aggregate.py --config reproduce/configs/multihop_tree.yaml --re
 
 ## Data
 
-The single-hop suites load from the Hugging Face Hub with the paper's repositories, splits, pinned revisions and instruction strings. TopiOCQA and the multi-hop suites read prepared files from `--data-root`; `reproduce/README.md` lists their layout. Gold labels follow the paper: supporting paragraphs (MuSiQue), evidence documents (BrowseComp+), and any passage of a relevant source group (FanOutQA, FRAMES).
+The single-hop suites load from the Hugging Face Hub with the paper's repositories, splits, pinned revisions and instruction strings. TopiOCQA and the multi-hop suites read prepared files from `--data-root`; `reproduce/README.md` lists their layout. The data is not redistributed: a script per suite in `reproduce/data/` downloads it from the public source and checks it against the sha256 of the paper's files (MuSiQue: `python reproduce/data/prepare_musique.py --out data/musique`; the other suites follow). Relevance labels follow the paper: supporting paragraphs (MuSiQue), evidence documents (BrowseComp+, not its smaller gold set; evidence is the harder setting), and any passage of a relevant source group (FanOutQA, FRAMES).
 
 ## Exact mode
 
@@ -2173,7 +2178,7 @@ The single-hop suites load from the Hugging Face Hub with the paper's repositori
 ## What is not in the package
 
 - Training and the RRW training data.
-- LLM reranking (Appendix J) and the baselines with other encoders.
+- LLM reranking (Appendix I) and the baselines with other encoders.
 - BRIGHT-Pro, which is scored with the benchmark's official evaluation code.
 
 Scores are compared per cell; the aggregation follows the paper (task macro for NanoBEIR and BRIGHT, 35-group macro for ToolRet, ten-dataset macro for CoIR, query mean for TopiOCQA and the multi-hop suites). See [Evaluation](https://ukplab.github.io/RecursiveDenseRetrieval/docs/evaluation.md).

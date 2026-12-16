@@ -1,6 +1,6 @@
 # Reproducing the paper
 
-> `reproduce/` holds one configuration per group of tables. The runner performs one traversal per search and reads it with every readout of those tables, so readouts are compared on identical states (Appendix F). The aggregator prints each value next to the paper's.
+> `reproduce/` holds one configuration per group of tables. The runner performs one traversal per search and reads it with every readout of those tables, so readouts are compared on identical states (Appendix E). The aggregator prints each value next to the paper's.
 
 Web page (interactive, with animations): https://ukplab.github.io/RecursiveDenseRetrieval/docs/reproduce/
 All docs as Markdown: https://ukplab.github.io/RecursiveDenseRetrieval/llms.txt
@@ -26,7 +26,7 @@ python reproduce/aggregate.py --config reproduce/configs/multihop_tree.yaml --re
 
 ## Data
 
-The single-hop suites load from the Hugging Face Hub with the paper's repositories, splits, pinned revisions and instruction strings. TopiOCQA and the multi-hop suites read prepared files from `--data-root`; `reproduce/README.md` lists their layout. Gold labels follow the paper: supporting paragraphs (MuSiQue), evidence documents (BrowseComp+), and any passage of a relevant source group (FanOutQA, FRAMES).
+The single-hop suites load from the Hugging Face Hub with the paper's repositories, splits, pinned revisions and instruction strings. TopiOCQA and the multi-hop suites read prepared files from `--data-root`; `reproduce/README.md` lists their layout. The data is not redistributed: a script per suite in `reproduce/data/` downloads it from the public source and checks it against the sha256 of the paper's files (MuSiQue: `python reproduce/data/prepare_musique.py --out data/musique`; the other suites follow). Relevance labels follow the paper: supporting paragraphs (MuSiQue), evidence documents (BrowseComp+, not its smaller gold set; evidence is the harder setting), and any passage of a relevant source group (FanOutQA, FRAMES).
 
 ## Exact mode
 
@@ -37,7 +37,7 @@ The single-hop suites load from the Hugging Face Hub with the paper's repositori
 ## What is not in the package
 
 - Training and the RRW training data.
-- LLM reranking (Appendix J) and the baselines with other encoders.
+- LLM reranking (Appendix I) and the baselines with other encoders.
 - BRIGHT-Pro, which is scored with the benchmark's official evaluation code.
 
 Scores are compared per cell; the aggregation follows the paper (task macro for NanoBEIR and BRIGHT, 35-group macro for ToolRet, ten-dataset macro for CoIR, query mean for TopiOCQA and the multi-hop suites). See [Evaluation](https://ukplab.github.io/RecursiveDenseRetrieval/docs/evaluation.md).

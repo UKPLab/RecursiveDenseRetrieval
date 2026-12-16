@@ -5,7 +5,7 @@
  "Recall (%)": 90.18,
  "Search Calls": 26.47,
  "Calibration Error (%)": null,
- "Link": "TODO: model card link",
+ "Link": "https://github.com/UKPLab/RecursiveDenseRetrieval",
  "Evaluation Date": "2026-12-07",
  "Scaffold (custom)": "pi coding agent 1.4.0 (headless SDK), its default system prompt and agent loop; tools only (no file, shell or web tools); 45-min wall and 3M-token cap per question; one run per question. Tools: retrieve(query, top_k <= 20) = Qwen3-Embedding-8B; keyword_search(query, top_k <= 20) = BM25 (Lucene via Pyserini, k1 0.9, b 0.4) with Lucene query syntax; get_document(doc_id); no seed.",
  "Judge": "Qwen/Qwen3-32B with the official scripts_evaluation/evaluate_run.py (BrowseComp-Plus main 0469490)",

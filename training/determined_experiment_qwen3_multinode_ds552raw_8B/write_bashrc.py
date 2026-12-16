@@ -22,9 +22,7 @@ export LD_LIBRARY_PATH={CONDA_ENV}/lib:$LD_LIBRARY_PATH
 export PYTHONPATH={WORKSPACE}:$PYTHONPATH
 export TOKENIZERS_PARALLELISM=false
 export BF16=1
-# WandB mode set via run_multinode.sh
-# export WANDB_DISABLED=true
-# export WANDB_MODE=disabled
+# the Weights & Biases mode is set in run_multinode.sh
 
 cd {WORKSPACE}
 """)

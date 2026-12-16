@@ -18,7 +18,7 @@ environment:
     - "RDR_TRAIN_DATA=<the RRW training set, saved with datasets.save_to_disk>"
 
 resources:
-  slots_per_trial: 32          # 4 nodes x 8 GPUs (2026-07-19: user requested 32)
+  slots_per_trial: 32          # 4 nodes x 8 GPUs
   resource_pool: <your-resource-pool>
   shm_size: 34359738368
 
@@ -41,7 +41,7 @@ bind_mounts:
 
 # Entrypoint: Using bash -lc (login shell)
 # This auto-sources .bashrc which activates conda and sets up environment
-# IMPORTANT: Using full Python paths to ensure conda env is used on all nodes
+# Full Python paths, so that every node uses the same environment
 entrypoint: >-
   bash -lc '
     source /run/determined/workdir/run_multinode.sh multinode;
@@ -52,5 +52,5 @@ entrypoint: >-
       "${RUN_ARGS[@]}"
   '
 
-# Allow restarts on preemption (script now handles checkpoint resume)
+# Restarts after preemption resume from the latest checkpoint
 max_restarts: 10

@@ -2,7 +2,7 @@
 
 Each configuration in [`configs/`](configs/) covers a group of tables. The runner performs **one traversal per
 search** and reads it out with every readout that the tables compare. This follows the paper's protocol
-(Appendix F): readouts are compared on identical states. The aggregator compares the result with the paper's
+(Appendix E): readouts are compared on identical states. The aggregator compares the result with the paper's
 values, which are stored in the configuration.
 
 | Config | Tables | Suites | Metric |
@@ -17,7 +17,7 @@ values, which are stored in the configuration.
 The package does not reproduce everything in the paper:
 
 - Training (the RRW data and recipes are released separately).
-- LLM reranking (Appendix J).
+- LLM reranking (Appendix I).
 - Baselines with other encoders (ReasonIR, BGE-Reasoner, Octen, ChatRetriever, CoveR, GRITHopper's own method).
 - BRIGHT-Pro, which uses the benchmark's official evaluation code.
 
@@ -35,7 +35,9 @@ pip install -e ".[eval]"
   - `mteb/BRIGHT` (pinned revision, with its excluded ids)
   - the CoIR datasets
   - `mangopy/ToolRet-*`
-- **TopiOCQA and the multi-hop suites** read prepared files from `--data-root`:
+- **TopiOCQA and the multi-hop suites** read prepared files from `--data-root`. The data is not redistributed
+  here. Each suite gets a script under [`data/`](data/) that downloads it from its official public source,
+  prepares it exactly as for the paper and checks the result against the sha256 of the paper's files:
 
 | Suite | Directory | Files |
 |---|---|---|
@@ -45,10 +47,23 @@ pip install -e ".[eval]"
 | FRAMES | `frames/` | `frames.json` (questions with `groups`), `frames_corpus.json` (`{"docs": [{"id", "text"}]}`) |
 | TopiOCQA | `topiocqa_1m/` | `queries.json` (`qid`, `conversation`, `gold`), `corpus.jsonl` (`id`, `title`, `text`; 1M passages) |
 
-Gold labels follow Table 4 of the paper:
+**MuSiQue.** The paper uses the MuSiQue files of the HippoRAG 2 release (Hugging Face dataset `osunlp/HippoRAG_2`,
+pinned revision): 1,000 questions sampled from MuSiQue-Ans dev and the 11,656 candidate paragraphs of those
+questions as the corpus. One command downloads both files and verifies them:
+
+```bash
+python reproduce/data/prepare_musique.py --out data/musique
+```
+
+**BrowseComp+, FanOutQA, FRAMES and TopiOCQA.** Their preparation scripts follow in `data/`, each checked
+against the paper's files in the same way. Until then, these suites cannot be run from the public sources.
+
+**Relevance labels** (paper, Appendix A.1 and A.3) are not the same on every suite:
 
 - MuSiQue credits supporting paragraphs.
-- BrowseComp+ credits evidence documents.
+- BrowseComp+ credits its **evidence** documents (`qrel_evidence`, 6.10 per query), as the official evaluator
+  does, not the gold set (`qrel_golds`, 2.90 per query, a subset of evidence). Recall against evidence is the
+  harder setting; do not compare these numbers with results on gold qrels.
 - FanOutQA and FRAMES credit any passage of a relevant source group.
 
 ## 3. Run

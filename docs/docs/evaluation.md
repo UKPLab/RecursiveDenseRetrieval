@@ -17,7 +17,7 @@ ndcg_at_k(ranked, qrels={"d3": 1, "d9": 2}, k=10, graded=True)
 alpha_ndcg_at_k(ranked, aspects={"d3": ["a1"], "d9": ["a1", "a2"]}, k=10, alpha=0.5)
 ```
 
-- [recall_at_k](https://ukplab.github.io/RecursiveDenseRetrieval/docs/api/evaluation.md#api-recall_at_k) counts *gold groups*: a group is found when any of its members is in the top-k. MuSiQue and BrowseComp+ have one passage per group; FanOutQA and FRAMES group all passages of a source page.
+- [recall_at_k](https://ukplab.github.io/RecursiveDenseRetrieval/docs/api/evaluation.md#api-recall_at_k) counts *relevance groups*: a group is found when any of its members is in the top-k. MuSiQue (supporting paragraphs) and BrowseComp+ have one passage per group; FanOutQA and FRAMES group all passages of a source page. BrowseComp+ uses its *evidence* qrels (`qrel_evidence`, 6.10 per query), as its official evaluator does, not the smaller gold set (`qrel_golds`, 2.90 per query, a subset of evidence). Evidence is the harder setting, so compare BrowseComp+ numbers only with evidence-qrel results.
 - [ndcg_at_k](https://ukplab.github.io/RecursiveDenseRetrieval/docs/api/evaluation.md#api-ndcg_at_k) uses binary gains for every `rel > 0`, as the paper's single-hop evaluation does; `graded=True` gives the pytrec_eval-style graded variant.
 - [alpha_ndcg_at_k](https://ukplab.github.io/RecursiveDenseRetrieval/docs/api/evaluation.md#api-alpha_ndcg_at_k) rewards covering new aspects (BRIGHT-Pro); the ideal ranking is the greedy approximation.
 - [macro](https://ukplab.github.io/RecursiveDenseRetrieval/docs/api/evaluation.md#api-macro) averages per-group means: tasks for NanoBEIR and BRIGHT, the 35 query groups for ToolRet, the ten datasets for CoIR.
