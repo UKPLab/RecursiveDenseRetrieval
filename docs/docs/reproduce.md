@@ -26,11 +26,18 @@ python reproduce/aggregate.py --config reproduce/configs/multihop_tree.yaml --re
 
 ## Data
 
-The single-hop suites load from the Hugging Face Hub with the paper's repositories, splits, pinned revisions and instruction strings. TopiOCQA and the multi-hop suites read prepared files from `--data-root`; `reproduce/README.md` lists their layout. The data is not redistributed: a script per suite in `reproduce/data/` downloads it from the public source and checks it against the sha256 of the paper's files (MuSiQue: `python reproduce/data/prepare_musique.py --out data/musique`; the other suites follow). Relevance labels follow the paper: supporting paragraphs (MuSiQue), evidence documents (BrowseComp+, not its smaller gold set; evidence is the harder setting), and any passage of a relevant source group (FanOutQA, FRAMES).
+The single-hop suites load from the Hugging Face Hub with the paper's repositories, splits, pinned revisions and instruction strings. TopiOCQA and the multi-hop suites read prepared files from `--data-root`; `reproduce/README.md` lists their layout. The data is not redistributed: a script per suite in `reproduce/data/` downloads it from the public source and checks it against the sha256 of the paper's files; the FanOutQA script follows. BrowseComp+ decrypts its queries on your machine: keep that folder local, the benchmark asks that its data never appears online as plain text. Relevance labels follow the paper: supporting paragraphs (MuSiQue), evidence documents (BrowseComp+, not its smaller gold set; evidence is the harder setting), and any passage of a relevant source group (FanOutQA, FRAMES).
+
+```bash
+python reproduce/data/prepare_musique.py    --out data/musique
+python reproduce/data/prepare_browsecomp.py --out data/browsecomp    # decrypts locally; keep it private
+python reproduce/data/prepare_frames.py     --out data/frames
+python reproduce/data/prepare_topiocqa.py   --out data/topiocqa_1m   # CC BY-NC-SA 4.0
+```
 
 ## Exact mode
 
-- `--exact` reproduces the paper's batch composition: fixed consecutive encoder batches, states grouped per query (multi-hop) or one encoder call per slot (single-hop). bf16 embeddings depend slightly on which texts share a batch.
+- `--exact` reproduces the batch composition of the paper's query states: fixed consecutive encoder batches, states grouped per query (multi-hop) or one encoder call per slot (single-hop). bf16 embeddings depend slightly on which texts share a batch. Document embeddings are computed anew in either mode, so a few near-tied ranks can still differ.
 - Budgets as in the paper: query states up to 4096 tokens (2048 in the shallow breadth configuration), documents 512 tokens (multi-hop passages) or 8192 tokens (single-hop corpora).
 - `--shard i --num-shards n` splits the queries; the aggregator only reports a task when all of its shards are present.
 

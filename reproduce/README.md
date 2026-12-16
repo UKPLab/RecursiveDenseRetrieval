@@ -55,8 +55,37 @@ questions as the corpus. One command downloads both files and verifies them:
 python reproduce/data/prepare_musique.py --out data/musique
 ```
 
-**BrowseComp+, FanOutQA, FRAMES and TopiOCQA.** Their preparation scripts follow in `data/`, each checked
-against the paper's files in the same way. Until then, these suites cannot be run from the public sources.
+**BrowseComp+.** Corpus and queries come from the Hugging Face datasets `Tevatron/browsecomp-plus-corpus` and
+`Tevatron/browsecomp-plus`, the relevance labels from the BrowseComp-Plus GitHub repository, all pinned. The
+queries are published encrypted; the script decrypts them on your machine with the official routine. Keep the
+output folder local: BrowseComp-Plus asks that its data never appears online as plain text. The script prints
+counts and hashes only and writes a `.gitignore` into the folder.
+
+```bash
+python reproduce/data/prepare_browsecomp.py --out data/browsecomp
+```
+
+**FRAMES.** The questions come from `google/frames-benchmark` and the text of the linked Wikipedia articles from
+`parasail-ai/frames-benchmark-wikipedia`, both pinned: 813 questions with at least two linked articles and
+30,894 passages.
+
+```bash
+python reproduce/data/prepare_frames.py --out data/frames
+```
+
+**TopiOCQA.** The paper uses a 1M-passage subset of the TopiOCQA Wikipedia corpus: the 1,940 gold passages of
+the dev turns plus a seeded random sample of the other passages. The script rebuilds this subset from
+`McGill-NLP/TopiOCQA` and `McGill-NLP/TopiOCQA-wiki-corpus` (pinned; 7.45 GB download, about 4 GB of RAM).
+TopiOCQA is licensed CC BY-NC-SA 4.0 (non-commercial use).
+
+```bash
+python reproduce/data/prepare_topiocqa.py --out data/topiocqa_1m
+```
+
+Each script checks its output against the sha256 of the paper's files; its docstring lists the sources, the
+construction and the licences.
+
+**FanOutQA.** Its preparation script follows. Until then, this suite cannot be run from the public sources.
 
 **Relevance labels** (paper, Appendix A.1 and A.3) are not the same on every suite:
 
@@ -76,10 +105,11 @@ python reproduce/run.py --config reproduce/configs/multihop_tree.yaml \
 
 - **`--shard i --num-shards n`** splits the queries. Launch one process per GPU (pair).
 - **Document embeddings** are cached per suite and task in `--index-cache`.
-- **`--exact`** reproduces the paper's batch composition: fixed consecutive encoder batches, and states grouped
-  per query (multi-hop) or per slot (single-hop). bf16 embeddings depend slightly on which texts share a batch.
-  Without `--exact`, states are sorted by length, which is faster. The results then differ from the paper by
-  small amounts.
+- **`--exact`** reproduces the batch composition of the paper's query states: fixed consecutive encoder
+  batches, and states grouped per query (multi-hop) or per slot (single-hop). bf16 embeddings depend slightly
+  on which texts share a batch. Without `--exact`, states are sorted by length, which is faster. The results
+  then differ from the paper by small amounts. Document embeddings are computed anew in either mode, so a few
+  near-tied ranks can still differ.
 - **Budgets.** Query states use up to 4096 tokens. Documents use 512 tokens (multi-hop passages) or 8192 tokens
   (single-hop corpora), as in the paper's runs; the configurations set both.
 

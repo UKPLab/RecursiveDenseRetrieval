@@ -32,7 +32,7 @@ for the full question. RDR was trained on complete questions and follows the hop
 ## Setup (once per collection)
 
 1. **Install:**
-   - `pip install git+https://github.com/UKPLab/RecursiveDenseRetrieval`.
+   - `pip install recursive-dense-retrieval`.
    - **GPU:** RDR-8B needs one GPU with about 40 GB for serving: 16 GB of weights in bf16, plus states of up to
      4,096 tokens.
 2. **Write the collection as JSONL:** `{"id": "...", "text": "...", "title": "..."}`, title optional.

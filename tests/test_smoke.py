@@ -22,6 +22,16 @@ def test_tree_state_counts(fake_retriever):
         assert t.num_states() <= 40
 
 
+def test_single_query_string(fake_retriever):
+    r, index, _ = fake_retriever
+    q = QUERIES[0]
+    travs = r.traverse(q, index)
+    assert len(travs) == 1
+    assert travs[0].num_states() == r.traverse([q], index)[0].num_states()
+    hits = r.search(q, index, top_k=5)
+    assert hits == r.search([q], index, top_k=5)[0]
+
+
 def test_all_searches_and_default_global(fake_retriever):
     r, index, _ = fake_retriever
     for s in [DenseSearch(), TreeSearch(4, 3), ChainSearch(4), BreadthSearch(8), BeamSearch(5, 4),

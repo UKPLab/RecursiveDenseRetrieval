@@ -48,7 +48,7 @@ entrypoint: >-
     eval "$RUN_ARGS_DUMP";
     "$RDR_PYTHON_ENV/bin/python" -m determined.launch.torch_distributed \
       "$RDR_PYTHON_ENV/bin/python" \
-      "$RDR_WORKSPACE/training/trainer/train_qwen3_gritlm_style_Clean_ds55lazy.py" \
+      "$RDR_WORKSPACE/training/trainer/train_rdr.py" \
       "${RUN_ARGS[@]}"
   '
 

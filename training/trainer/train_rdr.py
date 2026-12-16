@@ -98,7 +98,7 @@ newest checkpoint that has an optimizer state, in the same folder. Alternatively
 @dataclass
 class ModelArguments:
     """Arguments for model configuration"""
-    model_name_or_path: str = field(default="Qwen/Qwen3-Embedding-4B")
+    model_name_or_path: str = field(default="Qwen/Qwen3-Embedding-8B")
     pooling_method: str = field(default="lasttoken")  # Qwen3 uses last token pooling
     normalized: bool = field(default=True)
     attn_implementation: str = field(default="flash_attention_2")
@@ -106,7 +106,7 @@ class ModelArguments:
 @dataclass
 class DataArguments:
     """Arguments for data configuration"""
-    train_data: str = field(default="data/training/reasonIR_data")
+    train_data: str = field(default="data/rrw")
     query_max_len: int = field(default=512)
     passage_max_len: int = field(default=512)
     
@@ -375,7 +375,7 @@ class Qwen3EmbeddingModel(torch.nn.Module):
 class PreTokenizedDataset(Dataset):
     """
     Pre-tokenized copy of the training set (Arrow), an alternative to tokenizing on the fly.
-    It must keep the row order of ReasonIRDataset, so that a resumed run sees the same batches.
+    It must keep the row order of TrainDataset, so that a resumed run sees the same batches.
     """
     
     def __init__(self, preprocessed_path: str, args: DataArguments, seed: int = 42):
@@ -387,7 +387,7 @@ class PreTokenizedDataset(Dataset):
         random.seed(seed)
         np.random.seed(seed)
         
-        logger.info(f"⚡ Loading PRE-TOKENIZED dataset from: {preprocessed_path}")
+        logger.info(f"⚡ Loading the pre-tokenized dataset from: {preprocessed_path}")
         
         # Load the pre-tokenized dataset (instant - memory mapped)
         self.data = load_from_disk(preprocessed_path)
@@ -488,7 +488,7 @@ class PreTokenizedDataset(Dataset):
         return result
 
 
-class ReasonIRDataset(Dataset):
+class TrainDataset(Dataset):
     """
     The training set (RRW), with the source of every example.
     
@@ -544,7 +544,7 @@ class ReasonIRDataset(Dataset):
         self.dataset_source_counts = {}
         self._process_data()
 
-        logger.info(f"Dataset indexed (lazy): {len(self.valid_indices)} valid examples out of {len(self.data)} raw items")
+        logger.info(f"Dataset indexed: {len(self.valid_indices)} valid examples out of {len(self.data)} raw items")
         
         # Log unique datasets and their counts
         self._log_dataset_sources()
@@ -564,7 +564,7 @@ class ReasonIRDataset(Dataset):
         total = len(self.data)
         need2 = train_group_size >= 3
         has_src = "Source" in self.data.column_names
-        logger.info(f"Indexing {total:,} rows (lazy) with train_group_size={train_group_size}...")
+        logger.info(f"Indexing {total:,} rows with train_group_size={train_group_size}...")
 
         chunk_size = 100000
         successful = 0
@@ -590,7 +590,7 @@ class ReasonIRDataset(Dataset):
             logger.info(f"📊 Indexing: {chunk_end:,}/{total:,} ({100*chunk_end/total:.1f}%) - {successful:,} valid")
 
         failed = total - successful
-        logger.info(f"✅ Indexing complete (lazy): {successful:,} valid, {failed:,} skipped")
+        logger.info(f"✅ Indexing complete: {successful:,} valid, {failed:,} skipped")
 
         import hashlib
         fp = f"{successful}:{failed}:{len(self.example_sources)}"
@@ -665,7 +665,7 @@ class Qwen3DataCollator:
             self.tokenizer.padding_side = "left"
     
     def __call__(self, features):
-        """GritLM-style collator for Qwen3 embedding training"""
+        """Tokenize the queries and passages of a batch (left padding)."""
         
         # Extract queries and passages from tuples (query, [passages], None)
         query = [f[0] for f in features]
@@ -1199,7 +1199,7 @@ class Qwen3GradCacheTrainer(Trainer):
                     self.state.stateful_callbacks[callback_name] = []
         
         logger.info(f"🚀 Initialized {len(self.state.stateful_callbacks)} callback states in __init__")
-        logger.info(f"🚀 Qwen3 GradCache Trainer initialized like GritLM, chunk size: {gc_chunk_size}")
+        logger.info(f"🚀 GradCache trainer initialized, chunk size: {gc_chunk_size}")
     
     def _get_train_sampler(self):
         """Use HarmonizedRandomSampler when source-homogeneous batching is enabled; otherwise the Trainer
@@ -1399,7 +1399,7 @@ class Qwen3GradCacheTrainer(Trainer):
         num_train_tokens = None
         if has_length(train_dataloader):
             len_dataloader = len(train_dataloader)
-            logger.info(f"🔎 DEBUG len(dataloader)={len_dataloader}, world_size={args.world_size}, per_device={self._train_batch_size}, GAS={args.gradient_accumulation_steps}")
+            logger.info(f"🔎 len(dataloader)={len_dataloader}, world_size={args.world_size}, per_device={self._train_batch_size}, GAS={args.gradient_accumulation_steps}")
             num_update_steps_per_epoch = len_dataloader // args.gradient_accumulation_steps
             num_update_steps_per_epoch = max(num_update_steps_per_epoch, 1)
             num_examples = self.num_examples(train_dataloader)
@@ -1493,7 +1493,7 @@ class Qwen3GradCacheTrainer(Trainer):
             if state_name not in self.state.stateful_callbacks:
                 self.state.stateful_callbacks[state_name] = []
         
-        logger.info(f"🔥 FIX: Preserved {len(self.state.stateful_callbacks)} callback states")
+        logger.info(f"Callback states: {len(self.state.stateful_callbacks)}")
 
         # optimizer and scheduler
         delay_optimizer_creation = getattr(self, 'is_fsdp_xla_enabled', False) or self.is_fsdp_enabled
@@ -1526,7 +1526,7 @@ class Qwen3GradCacheTrainer(Trainer):
                 gradient_checkpointing_kwargs = args.gradient_checkpointing_kwargs
 
             self.model.gradient_checkpointing_enable(gradient_checkpointing_kwargs=gradient_checkpointing_kwargs)
-            logger.info("✅ Gradient checkpointing enabled (like GritLM)")
+            logger.info("✅ Gradient checkpointing enabled")
 
         # wrap the model (FSDP wrapping happens here)
         model = self._wrap_model(self.model_wrapped)
@@ -1598,7 +1598,7 @@ class Qwen3GradCacheTrainer(Trainer):
             
             if not optimizer_loaded:
                 logger.warning(f"   ⚠️  No optimizer state found - training with FRESH optimizer")
-                logger.warning(f"   ⚠️  This WILL cause a loss spike! Consider saving optimizer state.")
+                logger.warning(f"   ⚠️  Expect a loss spike; save the optimizer state (--save_optimizer_state) to avoid it.")
             
             # Try to load scheduler state
             scheduler_path = os.path.join(resume_from_checkpoint, "scheduler.pt")
@@ -1635,7 +1635,7 @@ class Qwen3GradCacheTrainer(Trainer):
                             pass
 
         # GradCache is set up after the model is wrapped
-        logger.info("🚀 Setting up GradCache AFTER FSDP wrapping (GritLM)")
+        logger.info("🚀 Setting up GradCache after FSDP wrapping")
         
         # Get loss function from the original model (before wrapping)
         if hasattr(self.model, 'emb_loss_fn'):
@@ -1653,7 +1653,7 @@ class Qwen3GradCacheTrainer(Trainer):
             dtype = torch.float16
         
         if dtype is not None:
-            logger.info(f"🔧 GritLM-style GradCache with {dtype} dtype conversion")
+            logger.info(f"🔧 GradCache with {dtype} dtype conversion")
             gc = GradCache(
                 models=[model, model, model],  # the FSDP-wrapped model
                 chunk_sizes=self.gc_chunk_size, 
@@ -1662,7 +1662,7 @@ class Qwen3GradCacheTrainer(Trainer):
                 get_rep_fn=lambda x: x["q_reps"].to(dtype=dtype) if isinstance(x, dict) and "q_reps" in x else x.to(dtype=dtype) if hasattr(x, 'to') else x,
             )
         else:
-            logger.info("🔧 GritLM-style GradCache without dtype conversion")
+            logger.info("🔧 GradCache without dtype conversion")
             gc = GradCache(
                 models=[model, model, model],  # the FSDP-wrapped model
                 chunk_sizes=self.gc_chunk_size, 
@@ -1678,12 +1678,12 @@ class Qwen3GradCacheTrainer(Trainer):
         
         no_sync_except_last = torch.distributed.is_initialized()
         
-        logger.info("✅ GradCache setup completed like GritLM")
+        logger.info("✅ GradCache set up")
 
         # training info
         if resume_from_checkpoint is not None and self.state.global_step > 0:
             logger.info("=" * 60)
-            logger.info("***** RESUMING TRAINING FROM CHECKPOINT *****")
+            logger.info("***** Resuming training from a checkpoint *****")
             logger.info("=" * 60)
             logger.info(f"  📍 Checkpoint: {resume_from_checkpoint}")
             logger.info(f"  🔢 Resuming from global_step: {self.state.global_step}")
@@ -1884,7 +1884,7 @@ class Qwen3GradCacheTrainer(Trainer):
             if self.control.should_training_stop:
                 break
 
-        logger.info("\n\nTraining completed with GritLM style! 🎉\n\n")
+        logger.info("\n\nTraining completed. 🎉\n\n")
 
         # final metrics
         self._total_loss_scalar += tr_loss.item()
@@ -2000,12 +2000,12 @@ def main():
     if not hasattr(training_args, 'output_dir') or not training_args.output_dir:
         import datetime
         timestamp = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
-        training_args.output_dir = f"{HOME}/models/Qwen3-ReasonIR-4B-fsdp-gritlm-{timestamp}"
+        training_args.output_dir = f"{HOME}/models/rdr-{timestamp}"
         logger.info(f"📁 Set output directory: {training_args.output_dir}")
     
     # data loading in the main process
     training_args.dataloader_num_workers = 0
-    logger.info(f"🔧 FORCED dataloader_num_workers=0 to prevent multiprocessing KeyError issues")
+    logger.info(f"🔧 dataloader_num_workers=0 (data is loaded in the main process)")
     
     # Weights & Biases: one run, initialized on global rank 0 only
     if int(os.environ.get("RANK", "0")) == 0:  # global main process only
@@ -2073,10 +2073,10 @@ def main():
                 "local_rank": training_args.local_rank,
                 "fsdp": getattr(training_args, 'fsdp', []),
             },
-            tags=["qwen3", "embedding", "fsdp", "gradcache", "reasonir", "gritlm"],
-            notes="Qwen3 4B embedding model training with FSDP + GradCache using exact GritLM patterns"
+            tags=["qwen3", "embedding", "fsdp", "gradcache"],
+            notes="Contrastive training of a Qwen3 embedding model with FSDP and GradCache"
         )
-        logger.info(f"✨ WandB initialized with custom run name: {custom_run_name}")
+        logger.info(f"✨ WandB run: {custom_run_name}")
         
         # =====================================================================
         # RESUME HISTORY: Log previous training history to new WandB run
@@ -2141,7 +2141,7 @@ def main():
     # BF16=1 in the environment for bf16 runs (as in GritLM)
     if training_args.bf16:
         os.environ["BF16"] = "1"
-        logger.info("🔧 Set BF16=1 environment variable for GritLM-style dtype handling")
+        logger.info("🔧 Set BF16=1")
     
     # logging: DEBUG on the main process
     logging.basicConfig(
@@ -2150,22 +2150,22 @@ def main():
         level=logging.DEBUG if training_args.local_rank in [-1, 0] else logging.WARN,
     )
     
-    logger.info("🚀 Starting Qwen3 FSDP + GradCache Training (EXACT GritLM patterns)")
+    logger.info("🚀 Starting FSDP + GradCache training")
     logger.info(f"Training arguments: {training_args}")
     logger.info(f"Model arguments: {model_args}")
     logger.info(f"Data arguments: {data_args}")
     
     # activation checkpointing through gradient_checkpointing only (FSDP activation checkpointing stays off)
     if not training_args.gradient_checkpointing:
-        logger.info("🔧 Enabling gradient checkpointing for memory efficiency (EXACT GritLM pattern)")
+        logger.info("🔧 Enabling gradient checkpointing")
         training_args.gradient_checkpointing = True
     
     # Set gradient checkpointing kwargs to suppress PyTorch warning
     if training_args.gradient_checkpointing:
         training_args.gradient_checkpointing_kwargs = {"use_reentrant": False}
-        logger.info("🔧 Set gradient_checkpointing_kwargs to use_reentrant=False (recommended)")
+        logger.info("🔧 gradient_checkpointing_kwargs: use_reentrant=False")
     
-    logger.info("✅ Memory optimization via gradient_checkpointing ONLY (EXACT GritLM pattern)")
+    logger.info("✅ Activation memory: gradient checkpointing only")
     
     # Set seed
     set_seed(training_args.seed)
@@ -2185,12 +2185,12 @@ def main():
         training_args.per_device_train_batch_size = original_per_device * original_gas
         training_args.gradient_accumulation_steps = 1
         global_batch_size = training_args.per_device_train_batch_size * training_args.world_size
-        logger.info("🚀 GradCache enabled (original-style): scaling per-device, setting GAS=1")
-        logger.info(f"  GradCache chunk size: {gc_chunk_size} (= original per_device)")
+        logger.info("🚀 GradCache enabled: per-device batch x GAS, GAS set to 1")
+        logger.info(f"  GradCache chunk size: {gc_chunk_size} (the given per-device batch)")
         logger.info(f"  Instantaneous per-device batch size: {training_args.per_device_train_batch_size}")
         logger.info(f"🎯 Global batch size: {global_batch_size}")
     else:
-        logger.info("🚀 Standard training (no GradCache - using provided gradient accumulation)")
+        logger.info("🚀 Training without GradCache (gradient accumulation as given)")
     
     # Load tokenizer with LEFT padding (as per official Qwen3 implementation)
     tokenizer = AutoTokenizer.from_pretrained(
@@ -2220,19 +2220,19 @@ def main():
     # cast all parameters and buffers to bf16 (FSDP needs one dtype)
     target_dtype = args_to_dtype(training_args)
     if target_dtype is not None:
-        logger.info(f"🔧 Aggressively casting all model parameters to {target_dtype}")
+        logger.info(f"🔧 Casting all parameters and buffers to {target_dtype}")
         model = model.to(dtype=target_dtype)
         
         # cast any remaining fp32 parameters
         for name, param in model.named_parameters():
             if param.dtype != target_dtype:
-                logger.warning(f"⚠️  Manually casting {name} from {param.dtype} to {target_dtype}")
+                logger.warning(f"⚠️  Casting {name} from {param.dtype} to {target_dtype}")
                 param.data = param.data.to(dtype=target_dtype)
         
         # Also cast buffers (batch norm stats, etc.)
         for name, buffer in model.named_buffers():
             if buffer.dtype != target_dtype and buffer.dtype.is_floating_point:
-                logger.warning(f"⚠️  Manually casting buffer {name} from {buffer.dtype} to {target_dtype}")
+                logger.warning(f"⚠️  Casting buffer {name} from {buffer.dtype} to {target_dtype}")
                 buffer.data = buffer.data.to(dtype=target_dtype)
         
         logger.info(f"✅ All model parameters and buffers cast to {target_dtype}")
@@ -2253,7 +2253,7 @@ def main():
     if data_args.preprocessed_data_path:
         # ⚡ pre-tokenized data
         logger.info("=" * 60)
-        logger.info("⚡ USING PRE-TOKENIZED DATA (instant loading)")
+        logger.info("⚡ Using the pre-tokenized dataset")
         logger.info("=" * 60)
         train_dataset = PreTokenizedDataset(
             preprocessed_path=data_args.preprocessed_data_path,
@@ -2279,10 +2279,10 @@ def main():
     else:
         # 🐢 raw data, tokenized on the fly
         logger.info("=" * 60)
-        logger.info("📂 Loading RAW dataset (will process and tokenize on-the-fly)")
-        logger.info("⚠️  This takes 15+ minutes. Consider using --preprocessed_data_path")
+        logger.info("📂 Loading the dataset (tokenized on the fly)")
+        logger.info("   Indexing takes a while; --preprocessed_data_path loads a pre-tokenized copy instead")
         logger.info("=" * 60)
-        train_dataset = ReasonIRDataset(
+        train_dataset = TrainDataset(
             data_path=data_args.train_data,
             tokenizer=tokenizer,
             args=data_args,
@@ -2304,7 +2304,7 @@ def main():
             query_max_len=data_args.query_max_len,
             passage_max_len=data_args.passage_max_len
         )
-        logger.info("✅ Data collator created with EXACT GritLM structure")
+        logger.info("✅ Data collator created")
     
     # Create callbacks
     callbacks = []
@@ -2313,7 +2313,7 @@ def main():
     if training_args.local_rank in [-1, 0]:  # Only on main process
         wandb_callback = Qwen3WandBCallback()
         callbacks.append(wandb_callback)
-        logger.info("📊 WandB callback added for enhanced logging")
+        logger.info("📊 WandB callback added")
     
     # Add optimizer state pruning callback
     if training_args.save_optimizer_state:
@@ -2341,13 +2341,9 @@ def main():
     
     # Log the checkpoint strategy
     if training_args.save_optimizer_state:
-        logger.info("💾 CHECKPOINT STRATEGY: Full state (model + optimizer + scheduler)")
-        logger.info("  ✅ Pros: Can resume training exactly where left off")
-        logger.info("  ⚠️  Cons: ~50GB per checkpoint, slower saving")
+        logger.info("💾 Checkpoints: model, optimizer and scheduler (resumable)")
     else:
-        logger.info("💾 CHECKPOINT STRATEGY: Model weights only")
-        logger.info("  ✅ Pros: Fast saving, ~6GB per checkpoint, efficient storage")
-        logger.info("  ⚠️  Cons: Resuming requires restarting optimizer state")
+        logger.info("💾 Checkpoints: model weights only (a resumed run starts with a fresh optimizer)")
     
     # trainer with GradCache
     trainer = Qwen3GradCacheTrainer(
@@ -2370,7 +2366,7 @@ def main():
     # one dtype on the wrapped model
     target_dtype = args_to_dtype(training_args)
     if target_dtype is not None:
-        logger.info(f"🔧 Post-FSDP dtype verification and correction to {target_dtype}")
+        logger.info(f"🔧 Checking dtypes after FSDP wrapping ({target_dtype})")
         
         # cast parameters with another dtype
         fixed_params = 0
@@ -2379,18 +2375,18 @@ def main():
         # parameters
         for name, param in trainer.model.named_parameters():
             if param.dtype != target_dtype:
-                logger.warning(f"🔥 Fixing param {name}: {param.dtype} → {target_dtype}")
+                logger.warning(f"⚠️  Casting param {name}: {param.dtype} → {target_dtype}")
                 param.data = param.data.to(dtype=target_dtype)
                 fixed_params += 1
         
         # buffers
         for name, buffer in trainer.model.named_buffers():
             if buffer.dtype != target_dtype and buffer.dtype.is_floating_point:
-                logger.warning(f"🔥 Fixing buffer {name}: {buffer.dtype} → {target_dtype}")
+                logger.warning(f"⚠️  Casting buffer {name}: {buffer.dtype} → {target_dtype}")
                 buffer.data = buffer.data.to(dtype=target_dtype)
                 buffer_fixes += 1
         
-        logger.info(f"🎯 All model components should now be in {target_dtype}")
+        logger.info(f"🎯 All parameters and buffers in {target_dtype}")
     
     # Enable input gradients on wrapped model
     if hasattr(trainer.model, 'enable_input_require_grads'):
@@ -2404,25 +2400,25 @@ def main():
     logger.info(f"📊 Model parameters: {param_count} total, {grad_count} require gradients")
     
     if grad_count == 0:
-        logger.error("❌ NO PARAMETERS REQUIRE GRADIENTS after FSDP wrapping!")
+        logger.error("❌ No parameter requires gradients after FSDP wrapping")
         raise RuntimeError("Model parameters don't require gradients - this will break training")
     else:
         logger.info("✅ FSDP + GradCache gradient flow validated")
     
     # configuration summary
     logger.info("\n" + "="*80)
-    logger.info("🚀 QWEN3 TRAINING CONFIGURATION SUMMARY (EXACT GRITLM PATTERNS)")
+    logger.info("🚀 Training configuration")
     logger.info("="*80)
     logger.info(f"📊 Model: {model_args.model_name_or_path}")
-    logger.info(f"🎯 Global Batch Size: {training_args.per_device_train_batch_size * training_args.world_size} (EXACT GritLM target: 2048)")
+    logger.info(f"🎯 Global Batch Size: {training_args.per_device_train_batch_size * training_args.world_size}")
     logger.info(f"🔧 Per-Device Batch Size: {training_args.per_device_train_batch_size} (effective after GradCache)")
     logger.info(f"🌍 World Size: {training_args.world_size} GPUs")
-    logger.info(f"📈 GradCache Chunk Size: {gc_chunk_size} (original per_device)")
+    logger.info(f"📈 GradCache Chunk Size: {gc_chunk_size}")
     logger.info(f"🎓 Learning Rate: {training_args.learning_rate}")
     logger.info(f"🌡️  Temperature: {training_args.temperature}")
     logger.info(f"💾 Save Every: {training_args.save_steps} steps")
     logger.info(f"📊 Log Every: {training_args.logging_steps} steps")
-    logger.info(f"🗄️  Checkpoint Strategy: {'Full State (~50GB)' if training_args.save_optimizer_state else 'Model Only (~6GB)'}")
+    logger.info(f"🗄️  Checkpoint Strategy: {'model, optimizer and scheduler' if training_args.save_optimizer_state else 'model weights only'}")
     if training_args.checkpoint_folder:
         logger.info(f"🔄 Resuming from checkpoint: {training_args.checkpoint_folder}")
     logger.info(f"📁 Output Dir: {training_args.output_dir}")
@@ -2472,20 +2468,21 @@ def main():
     
     # Save model with FSDP-specific method
     if trainer.is_world_process_zero():
-        logger.info("💾 Saving final model with FSDP compatibility...")
+        final_dir = os.path.join(training_args.output_dir, "final")
+        logger.info(f"💾 Saving the final model to {final_dir}")
         
         # FSDP-specific saving
         if trainer.is_fsdp_enabled:
             trainer.accelerator.state.fsdp_plugin.set_state_dict_type("FULL_STATE_DICT")
-            trainer.save_model(f"{HOME}/models/Qwen3-Embedding-4B-reasonIR-fsdp-gritlm")
+            trainer.save_model(final_dir)
         else:
-            trainer.save_model(f"{HOME}/models/Qwen3-Embedding-4B-reasonIR-fsdp-gritlm")
+            trainer.save_model(final_dir)
         
         # Save tokenizer
-        tokenizer.save_pretrained(f"{HOME}/models/Qwen3-Embedding-4B-reasonIR-fsdp-gritlm")
+        tokenizer.save_pretrained(final_dir)
         
         logger.info("🎉 Training completed successfully!")
-        logger.info("✨ Model saved with FSDP compatibility")
+        logger.info("✨ Final model saved")
         
         # Finish WandB run
         if training_args.local_rank in [-1, 0]:

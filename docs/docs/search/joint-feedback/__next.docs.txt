@@ -2,4 +2,4 @@
 2:I[3950,["7072","static/chunks/7072-e7e446cc8dbb8f91.js","6869","static/chunks/6869-fe3d7b9756508d75.js","4499","static/chunks/app/docs/layout-14d6a73da6ee9fa2.js"],"default"]
 3:I[4493,[],""]
 4:I[905,[],""]
-0:{"buildId":"dfCZdFSwTnCupPTCF09H-","rsc":["$","$1","c",{"children":[null,["$","$L2",null,{"children":["$","$L3",null,{"parallelRouterKey":"children","template":["$","$L4",null,{}]}]}]]}],"loading":null,"isPartial":false}
+0:{"buildId":"O7Dk6RpKVTfMOiSsoAu53","rsc":["$","$1","c",{"children":[null,["$","$L2",null,{"children":["$","$L3",null,{"parallelRouterKey":"children","template":["$","$L4",null,{}]}]}]]}],"loading":null,"isPartial":false}

@@ -1,4 +1,4 @@
-# Build, test the built wheel, then publish to TestPyPI and PyPI with trusted publishing (OIDC, no tokens).
+# Build, test the built wheel, then publish to PyPI with trusted publishing (OIDC, no tokens).
 # Trigger: a GitHub release whose tag is v<version>, e.g. v0.1.0 (pre-releases: v0.1.0rc1).
 name: publish
 
@@ -50,23 +50,8 @@ jobs:
       - run: python -c "import rdr, importlib.metadata as m; assert rdr.__version__ == m.version('recursive-dense-retrieval')"
       - run: pytest -q
 
-  testpypi:
-    needs: test-wheel
-    runs-on: ubuntu-latest
-    environment: testpypi
-    permissions:
-      id-token: write
-    steps:
-      - uses: actions/download-artifact@v4
-        with:
-          name: dist
-          path: dist/
-      - uses: pypa/gh-action-pypi-publish@release/v1
-        with:
-          repository-url: https://test.pypi.org/legacy/
-
   pypi:
-    needs: testpypi
+    needs: test-wheel
     runs-on: ubuntu-latest
     environment: pypi          # add required reviewers to this environment
     permissions:

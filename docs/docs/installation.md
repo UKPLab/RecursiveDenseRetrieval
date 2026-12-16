@@ -6,13 +6,16 @@ Web page (interactive, with animations): https://ukplab.github.io/RecursiveDense
 All docs as Markdown: https://ukplab.github.io/RecursiveDenseRetrieval/llms.txt
 
 ```bash
-pip install git+https://github.com/UKPLab/RecursiveDenseRetrieval
+pip install recursive-dense-retrieval
 
 # with the benchmark loaders used in reproduce/ (datasets, pyyaml)
-pip install "recursive-dense-retrieval[eval] @ git+https://github.com/UKPLab/RecursiveDenseRetrieval"
+pip install "recursive-dense-retrieval[eval]"
 
 # with the MCP server of the agent skill
-pip install "recursive-dense-retrieval[mcp] @ git+https://github.com/UKPLab/RecursiveDenseRetrieval"
+pip install "recursive-dense-retrieval[mcp]"
+
+# latest main
+pip install git+https://github.com/UKPLab/RecursiveDenseRetrieval
 
 # from a clone, editable
 git clone https://github.com/UKPLab/RecursiveDenseRetrieval

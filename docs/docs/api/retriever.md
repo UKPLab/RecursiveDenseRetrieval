@@ -58,13 +58,13 @@ Search and read out. Returns `semantic_search`-style hits: one list of `{"corpus
 
 → list[Traversal]
 
-Run the search and return the traversals (all states with their candidates).
+Run the search and return the traversals (all states with their candidates), one per query.
 
 A traversal can be read out any number of times with `read`, so readouts are compared on identical states.
 
 **Parameters**
 
-- `queries` (`Sequence[str]`, required): Query texts.
+- `queries` (`str | Sequence[str]`, required): One query or a list of queries. A single query returns a list with one traversal.
 - `index` (`DenseIndex`, required): The document index.
 - `search` (`str | SearchStrategy | None`, default `None`): Search strategy for this call (default: the retriever's `search`).
 

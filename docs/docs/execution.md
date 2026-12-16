@@ -52,7 +52,7 @@ With separate encode and index devices, `inflight=2` keeps both busy: while one 
 
 ## Exact reproduction
 
-bf16 embeddings depend slightly on which texts share a batch. The default batching sorts states by length for speed. To reproduce the paper's batch composition, encode in the given order with fixed batches and group states as the paper's runs did:
+bf16 embeddings depend slightly on which texts share a batch. The default batching sorts states by length for speed. To reproduce the batch composition of the paper's query states, encode in the given order with fixed batches and group states as the paper's runs did:
 
 ```python
 from rdr import Encoder, RecursiveRetriever

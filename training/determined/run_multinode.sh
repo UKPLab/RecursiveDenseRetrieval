@@ -21,10 +21,10 @@ export PYTHONPATH="$RDR_WORKSPACE:$PYTHONPATH"
 # exit 1 aborts the container.)
 # ---------------------------------------------------------------------------
 if ! nvidia-smi -L >/dev/null 2>&1; then
-    echo "❌ PREFLIGHT FAIL: nvidia-smi broken on $(hostname) — bad GPU node, aborting fast"
+    echo "❌ Preflight failed: nvidia-smi does not run on $(hostname)"
     exit 1
 fi
-echo "✅ PREFLIGHT OK: $(nvidia-smi -L 2>/dev/null | wc -l) GPUs visible on $(hostname)"
+echo "✅ Preflight: $(nvidia-smi -L 2>/dev/null | wc -l) GPUs visible on $(hostname)"
 
 # Hugging Face & Transformers cache on the shared workspace, so all nodes read the same
 # Qwen3-Embedding-8B snapshot (download it once beforehand). OFFLINE so compute nodes never
@@ -108,7 +108,7 @@ MODEL_NAME="Qwen/Qwen3-Embedding-8B"
 OUTPUT_DIR="${RDR_OUTPUT_DIR:-$RDR_WORKSPACE/models/${run_name}}"
 CONTINUE_FROM="$OUTPUT_DIR"
 if ls "$OUTPUT_DIR"/checkpoint-* >/dev/null 2>&1; then
-    echo "🔄 Existing checkpoints in $OUTPUT_DIR -> will AUTO-RESUME"
+    echo "🔄 Checkpoints found in $OUTPUT_DIR, resuming"
 else
     echo "🆕 Fresh run -> $OUTPUT_DIR"
 fi
@@ -138,7 +138,7 @@ if [ "$DATASET_SIZE" -gt 0 ]; then
     echo "📐 dataset=$DATASET_SIZE rows -> total_steps=$TOTAL_STEPS "\
          "(warmup 10% + stable $NUM_STABLE_STEPS + decay $NUM_DECAY_STEPS)"
 else
-    echo "⚠️  DATASET not found at $DATASET_PATH — merge it first. Using placeholder steps."
+    echo "⚠️  Dataset not found at $DATASET_PATH; using placeholder step counts"
     NUM_STABLE_STEPS=1400   # placeholder (~2M/2048*0.7); recomputed once data exists
     NUM_DECAY_STEPS=400
 fi

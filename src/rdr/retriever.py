@@ -129,7 +129,7 @@ class RecursiveRetriever:
     # -------------------------------------------------------------------- search
     def traverse(
         self,
-        queries: Sequence[str],
+        queries: str | Sequence[str],
         index: DenseIndex,
         search: str | SearchStrategy | None = None,
         instruction: str | Sequence[str | None] | None = None,
@@ -139,13 +139,13 @@ class RecursiveRetriever:
         keep_embeddings: bool = False,
         show_progress_bar: bool = False,
     ) -> list[Traversal]:
-        """Run the search and return the traversals (all states with their candidates).
+        """Run the search and return the traversals (all states with their candidates), one per query.
 
         A traversal can be read out any number of times with :meth:`read`, so readouts are compared on
         identical states.
 
         Args:
-            queries: Query texts.
+            queries: One query or a list of queries. A single query returns a list with one traversal.
             index: The document index.
             search: Search strategy for this call (default: the retriever's ``search``).
             instruction: Root instruction, one for all queries or one per query (benchmark instructions);
@@ -158,6 +158,8 @@ class RecursiveRetriever:
             keep_embeddings: Keep each state's query vector (needed by :class:`RootInterpolation`).
             show_progress_bar: Show a progress bar over query batches.
         """
+        if isinstance(queries, str):
+            queries = [queries]
         strategy = make_search(search) if search is not None else self.search_strategy
         n = len(queries)
         instr = [instruction] * n if (instruction is None or isinstance(instruction, str)) else list(instruction)

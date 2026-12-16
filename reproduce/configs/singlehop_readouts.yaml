@@ -41,7 +41,7 @@ runs:
       beamdr: {name: backfill, readout: probability_chain}
       mdr: {name: backfill, readout: sequence_sum}
   - name: doc_as_query
-    search: {name: doc_as_query, depth: 4, branching: 3, dedup: none}
+    search: {name: doc_as_query, depth: 4, branching: 3}
     readouts: {global: global, cor: rrf_postorder}
 expected:
   metric: ndcg@10

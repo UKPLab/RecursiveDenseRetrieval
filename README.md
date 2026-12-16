@@ -57,9 +57,10 @@ refines a single-hop query. With the *continuation* instruction it follows a mul
 ## Installation
 
 ```bash
-pip install git+https://github.com/UKPLab/RecursiveDenseRetrieval            # imports as `rdr`
-# benchmark loaders for reproduce/:  pip install "recursive-dense-retrieval[eval] @ git+https://github.com/UKPLab/RecursiveDenseRetrieval"
-# MCP server of the agent skill:      pip install "recursive-dense-retrieval[mcp] @ git+https://github.com/UKPLab/RecursiveDenseRetrieval"
+pip install recursive-dense-retrieval          # imports as `rdr`
+pip install "recursive-dense-retrieval[eval]"  # with the benchmark loaders for reproduce/
+pip install "recursive-dense-retrieval[mcp]"   # with the MCP server of the agent skill
+pip install git+https://github.com/UKPLab/RecursiveDenseRetrieval   # latest main
 ```
 
 The distribution is `recursive-dense-retrieval`; the import name is `rdr`. Do not `pip install rdr`: that is an

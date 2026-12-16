@@ -1,6 +1,6 @@
 Third-party code in training/
 
-trainer/train_qwen3_gritlm_style_Clean_ds55lazy.py is adapted from the training code of GritLM
+trainer/train_rdr.py is adapted from the training code of GritLM
 (https://github.com/ContextualAI/gritlm, gritlm/training/), which is distributed under the MIT License
 reproduced below. GritLM's GradCache training loop follows the Trainer of Hugging Face Transformers
 (https://github.com/huggingface/transformers, Copyright 2020-present the HuggingFace Inc. team),

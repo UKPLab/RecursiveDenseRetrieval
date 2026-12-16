@@ -4,10 +4,10 @@ The trainer of RDR-8B and the 32-GPU Determined experiment that ran it.
 
 ```
 training/
-├── README.md                                        <- this file
+├── README.md                         <- this file
 ├── trainer/
-│   └── train_qwen3_gritlm_style_Clean_ds55lazy.py    <- the trainer (single file, no local imports)
-└── determined_experiment_qwen3_multinode_ds552raw_8B/
+│   └── train_rdr.py                  <- the trainer (single file, no local imports)
+└── determined/
     ├── experiment.yaml               Determined job: 32 slots, pool, bind mounts, entrypoint
     ├── run_multinode.sh              all hyperparameters + FSDP/NCCL env (read this first)
     ├── submit_experiment.sh          convenience wrapper for `det experiment create`
@@ -18,10 +18,11 @@ training/
 ```
 
 The trainer is a single file with no project-local imports, only PyTorch, Transformers, Datasets,
-NumPy, wandb and (optionally) `grad_cache`. Its code is the code that trained RDR-8B; since then only
-comments and docstrings were shortened (the original file has sha256
-`08dfcf6ded1eaca25c9cb9bc13dab1a103554fa66e2c81208e4781ff5b56ea70`). It is adapted from the training
-code of GritLM (MIT License); see [`NOTICE`](NOTICE).
+NumPy, wandb and (optionally) `grad_cache`. Its training logic is the code that trained RDR-8B. Since
+then, comments, log messages and names were cleaned up, and the default paths changed (the final model
+is saved to `<output_dir>/final`). The original file has sha256
+`08dfcf6ded1eaca25c9cb9bc13dab1a103554fa66e2c81208e4781ff5b56ea70`. The trainer is adapted from the
+training code of GritLM (MIT License); see [`NOTICE`](NOTICE).
 
 > The experiment reads its cluster paths from environment variables: `RDR_WORKSPACE` (the
 > shared workspace with this repository, caches and outputs), `RDR_PYTHON_ENV` (the Python
@@ -136,7 +137,7 @@ the newest or convert it.
 ### On Determined (as used)
 
 ```bash
-cd determined_experiment_qwen3_multinode_ds552raw_8B
+cd determined
 # set RDR_WORKSPACE / RDR_PYTHON_ENV / RDR_TRAIN_DATA and the <...> placeholders in experiment.yaml
 det experiment create experiment.yaml .      # or: ./submit_experiment.sh
 ```
@@ -157,7 +158,7 @@ export ACCELERATE_USE_FSDP=true FSDP_SHARDING_STRATEGY=FULL_SHARD \
        FSDP_USE_ORIG_PARAMS=true FSDP_SYNC_MODULE_STATES=true \
        FSDP_ACTIVATION_CHECKPOINTING=false FSDP_STATE_DICT_TYPE=FULL_STATE_DICT
 
-torchrun --nproc_per_node=8 trainer/train_qwen3_gritlm_style_Clean_ds55lazy.py \
+torchrun --nproc_per_node=8 trainer/train_rdr.py \
   --model_name_or_path Qwen/Qwen3-Embedding-8B \
   --train_data /path/to/rrw \
   --output_dir /path/to/output --continue_from /path/to/output \

@@ -51,8 +51,9 @@ pip install "recursive-dense-retrieval[eval] @ git+https://github.com/UKPLab/Rec
     The file formats are listed in [`reproduce/README.md`, section 2](reproduce/README.md#2-data), and their
     construction (query samples, chunking, corpus selection) in Appendix A.1 of the paper. The data is not
     redistributed; a script per suite in [`reproduce/data/`](reproduce/data/) downloads it from the public source
-    and checks it against the paper's files (MuSiQue: `python reproduce/data/prepare_musique.py --out data/musique`;
-    the other suites follow).
+    and checks it against the paper's files: `prepare_musique.py`, `prepare_browsecomp.py` (decrypts the queries
+    locally; keep the output private), `prepare_frames.py` and `prepare_topiocqa.py`, each run as
+    `python reproduce/data/prepare_<suite>.py --out data/<directory>`. The FanOutQA script follows.
 - **Cost.**
   - **Document encoding** is a one-off cost, cached with `cache_dir=`. For example, the 11,656 MuSiQue
     passages take about 5 minutes on one A100. TopiOCQA's 1M passages dominate the single-hop cost.
@@ -834,8 +835,10 @@ expected:
 
 **Exact mode.** The bf16 embeddings depend slightly on which texts share an encoder batch. By default the
 package sorts states by length, which is faster, and the results differ from the paper by small amounts.
-The paper's batch composition is reproduced with fixed consecutive batches, one engine batch, and states
-grouped per query (multi-hop) or per slot (single-hop). This is `--exact` in `reproduce/run.py`:
+The batch composition of the paper's query states is reproduced with fixed consecutive batches, one engine
+batch, and states grouped per query (multi-hop) or per slot (single-hop). This is `--exact` in
+`reproduce/run.py`. Document embeddings are computed anew in either mode, so a few near-tied ranks can
+still differ:
 
 ```python
 enc = rdr.Encoder(ST, query_max_length=4096, document_max_length=512, batch_size=8, sort_by_length=False)

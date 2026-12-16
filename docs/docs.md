@@ -91,7 +91,7 @@ Every class and parameter, generated from the docstrings.](https://ukplab.github
 ## Install
 
 ```bash
-pip install git+https://github.com/UKPLab/RecursiveDenseRetrieval
+pip install recursive-dense-retrieval
 ```
 
 RDR-8B reaches 80.14 / 25.28 / 37.78 / 77.41 Recall@5 on MuSiQue / BrowseComp+ / FanOutQA / FRAMES with the tree RDR(4, 3), and 59.34 mean nDCG@10 over BRIGHT, NanoBEIR, ToolRet, CoIR and TopiOCQA (Tables 1 and 2 of the paper).

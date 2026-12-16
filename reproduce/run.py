@@ -26,6 +26,31 @@ from rdr.evaluation import benchmarks as B  # noqa: E402
 from rdr.evaluation.metrics import ndcg_at_k, recall_at_k  # noqa: E402
 
 MULTI_HOP = ("musique", "browsecomp", "fanoutqa", "frames")
+# Local files per suite (written by reproduce/data/prepare_<suite>.py); the other suites load from the Hub.
+LOCAL_FILES = {
+    "musique": ("musique", ["musique.json", "musique_corpus.json"]),
+    "browsecomp": ("browsecomp", ["doc_ids.json", "doc_texts.json", "queries.tsv", "qrel_evidence.txt"]),
+    "fanoutqa": ("fanoutqa", ["fanoutqa_docs.jsonl", "fanoutqa_dev_corpus.json", "queries.tsv",
+                              "qrel_source_groups.tsv"]),
+    "frames": ("frames", ["frames.json", "frames_corpus.json"]),
+    "topiocqa": ("topiocqa_1m", ["queries.json", "corpus.jsonl"]),
+}
+
+
+def check_data(suites: list[str], data_root: str) -> None:
+    """Stop before the model is loaded if a suite's prepared files are missing."""
+    missing = []
+    for suite in suites:
+        folder, files = LOCAL_FILES.get(suite, (None, []))
+        path = os.path.join(data_root, folder or "")
+        absent = [f for f in files if not os.path.isfile(os.path.join(path, f))]
+        if absent:
+            script = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", f"prepare_{suite}.py")
+            hint = (f"run python reproduce/data/prepare_{suite}.py --out {path}" if os.path.isfile(script)
+                    else "see reproduce/README.md, section 2")
+            missing.append(f"  {suite}: {', '.join(absent)} not in {path}; {hint}")
+    if missing:
+        sys.exit("[reproduce] missing data:\n" + "\n".join(missing))
 
 
 def load_tasks(suite: str, data_root: str, hf_cache: str) -> list[B.Task]:
@@ -64,6 +89,7 @@ def main():
     with open(args.config) as fh:
         cfg = yaml.safe_load(fh)
     suites = args.suites.split(",") if args.suites else cfg["suites"]
+    check_data(suites, args.data_root)
     exact_grouping = "query" if cfg["prompts"] == "multi-hop" else "slot"
     enc = rdr.Encoder(args.model, query_max_length=cfg.get("query_max_length", 4096),
                       document_max_length=cfg.get("document_max_length", 512), batch_size=8,

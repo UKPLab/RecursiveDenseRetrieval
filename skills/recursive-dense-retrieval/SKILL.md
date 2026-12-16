@@ -26,7 +26,7 @@ Paper results, multi-hop Recall@5 (Table 1): MuSiQue 80.1 vs 63.2 for Qwen3-Embe
 
 ## Setup (once per corpus)
 
-1. Install: `pip install git+https://github.com/UKPLab/RecursiveDenseRetrieval` (and `pip install mcp` for the
+1. Install: `pip install recursive-dense-retrieval` (and `pip install mcp` for the
    server). RDR-8B needs about 16 GB of GPU memory in bf16; it also runs on CPU in fp32, slowly.
 2. Write the collection as JSONL, one document per line: `{"id": "...", "text": "...", "title": "..."}`
    (title optional).
