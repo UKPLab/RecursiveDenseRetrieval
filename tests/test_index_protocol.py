@@ -31,6 +31,7 @@ def _random_index(n=300, d=32, seed=0):
 
 @needs_faiss
 def test_faiss_flat_matches_dense_index():
+    pytest.importorskip("faiss")
     faiss_index = pytest.importorskip("rdr.index_faiss")
     emb, texts = _random_index()
     dense = DenseIndex(emb, texts=texts, device="cpu", dtype=torch.float32)
@@ -50,6 +51,7 @@ def test_faiss_flat_matches_dense_index():
 
 @needs_faiss
 def test_retrieval_with_faiss_matches_dense():
+    pytest.importorskip("faiss")
     faiss_index = pytest.importorskip("rdr.index_faiss")
     enc = FakeEncoder()
     r = RecursiveRetriever(enc, prompts="multi-hop", query_batch_size=2, inflight=1)
